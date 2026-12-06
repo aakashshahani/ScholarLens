@@ -285,13 +285,13 @@ class ContradictionAgent:
 
         Two passes are run and their results are unioned:
 
-        Dense pass (existing):
-            Embed all claims with MiniLM, compute pairwise cosine similarity.
+        Dense pass:
+            Embed all claims (Voyage), compute pairwise cosine similarity.
             Pairs above similarity_threshold are kept.
             Good at: semantic similarity regardless of vocabulary.
             Misses: claims describing the same finding with different words.
 
-        BM25 pass (new):
+        BM25 pass:
             Build a BM25 index over all claim texts. For each claim, retrieve
             top-k matches from other papers by keyword overlap. Pairs above
             bm25_min_score are kept.
@@ -614,9 +614,10 @@ class ContradictionAgent:
 
         Returns results sorted: contradictions → nuance → support → unrelated.
         """
-        if not paper_ids:
-            paper_ids = [p.id for p in self.db.list_papers(limit=50)]
-        if len(paper_ids) < 2:
+        # No scope means nothing to scan, never "everyone's papers": the API
+        # always passes the caller's own ids, and a missing list here must not
+        # quietly widen a scan across users.
+        if not paper_ids or len(paper_ids) < 2:
             return []
 
         all_claims = self.claims_for_papers(paper_ids, api_key, model)
