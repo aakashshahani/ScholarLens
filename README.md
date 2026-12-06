@@ -22,7 +22,7 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | **How well** | Contradiction judge: macro-F1 **0.788** (kappa 0.683) on a hand-labelled gold set; search: nDCG@5 **0.98** with a reranker |
 | **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a two-stage filter avoids over 90% of the pairwise LLM calls |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 82 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 83 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
@@ -324,7 +324,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 82 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 83 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private, and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -455,7 +455,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    82 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    83 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -541,7 +541,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 82 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 83 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
