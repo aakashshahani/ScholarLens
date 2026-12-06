@@ -32,3 +32,7 @@ docs/
 
 # Private study notes (kept local, not published)
 docs/STUDY_GUIDE.md
+
+# Test uploads
+tests/.uploads/
+.pytest_cache/

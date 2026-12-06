@@ -1,0 +1,94 @@
+"""Pure functions: no database, no network."""
+
+import pytest
+
+from config import settings
+from utils.bm25_index import BM25Index
+from utils.evidence_strength import evidence_gap, score_claim
+from utils.llm_json import parse_llm_json
+from utils.pdf_parser import chunk_text, detect_section, estimate_tokens
+
+
+# Evidence strength
+
+def test_rct_with_statistics_outscores_a_hedged_case_study():
+    strong = score_claim("A randomized controlled trial (n=600) found an effect size d=0.45, p<0.001, 95% CI [0.3, 0.6].")
+    weak = score_claim("A preliminary case study suggests the method may help.")
+    assert strong.score > weak.score
+    assert strong.label == "strong" and weak.label == "weak"
+    assert "randomized controlled trial" in strong.signals
+
+
+def test_every_point_is_explained_by_a_named_signal():
+    s = score_claim("In a cohort of 1,200 patients the hazard ratio was 0.7 (p = 0.02).")
+    assert s.signals and 0.0 <= s.score <= 1.0
+
+
+def test_evidence_gap_names_the_better_supported_side():
+    a = score_claim("Meta-analysis of 40 RCTs, n=12000, effect size 0.3, 95% CI.")
+    b = score_claim("An anecdotal pilot suggests the opposite.")
+    gap = evidence_gap(a, b)
+    assert gap["stronger"] in ("a", "claim_a", "A") or gap.get("favours") in ("a", "A")
+
+
+# BM25
+
+def test_bm25_ranks_the_lexical_match_first():
+    idx = BM25Index(["transformers fail on long sequences",
+                     "convolutional networks for images",
+                     "gradient descent convergence rates"])
+    best = idx.query("long sequence transformers", n=1)[0]
+    assert best.doc_index == 0
+
+
+def test_bm25_handles_an_empty_query():
+    idx = BM25Index(["a document"])
+    assert idx.query("", n=3) == [] or all(m.score == 0 for m in idx.query("", n=3))
+
+
+# PDF parsing helpers
+
+@pytest.mark.parametrize("line,section", [
+    ("Abstract", "abstract"),
+    ("1 Introduction", "introduction"),
+    ("Methods", "methods"),
+    ("4. Results", "results"),
+    ("References", "references"),
+])
+def test_headings_are_detected(line, section):
+    assert (detect_section(line) or "").lower().startswith(section[:5])
+
+
+def test_body_sentences_never_switch_sections():
+    assert detect_section("Results show that the model generalises well to new data.") is None
+
+
+def test_chunks_respect_size_and_overlap():
+    from utils.pdf_parser import ExtractedPage
+    words = [f"word{i}" for i in range(3000)]
+    pages = [ExtractedPage(page_number=1, text=" ".join(words))]  # one long line, as some PDFs extract
+    chunks = chunk_text(pages, chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap)
+    assert len(chunks) > 1
+    for c in chunks:
+        assert estimate_tokens(c.text) <= settings.chunk_size * 1.3, estimate_tokens(c.text)
+    # consecutive chunks share their boundary words
+    first_tail = chunks[0].text.split()[-5:]
+    assert all(w in chunks[1].text.split() for w in first_tail)
+
+
+# LLM output parsing
+
+@pytest.mark.parametrize("raw", [
+    '{"a": 1}',
+    '```json\n{"a": 1}\n```',
+    'Here you go:\n{"a": 1}\nThanks',
+])
+def test_llm_json_survives_wrapping(raw):
+    assert parse_llm_json(raw) == {"a": 1}
+
+
+# Relevance tiers
+
+@pytest.mark.parametrize("distance,tier", [(0.1, "highly_relevant"), (0.4, "related"), (0.9, "tangential")])
+def test_relevance_tiers(distance, tier):
+    assert settings.relevance_tier(distance) == tier

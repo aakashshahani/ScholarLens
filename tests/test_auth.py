@@ -1,0 +1,96 @@
+"""Accounts, sessions and the BYOK key store."""
+
+import api
+from conftest import column, scalar
+
+
+def test_register_sets_an_httponly_session_cookie(client):
+    r = client.post("/api/auth/register", json={"email": "Carol@Example.com", "password": "correct horse battery"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["email"] == "carol@example.com"  # normalised
+    assert "password_hash" not in body and "api_key_encrypted" not in body
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+    assert client.get("/api/auth/me").json()["email"] == "carol@example.com"
+
+
+def test_short_passwords_and_bad_emails_are_rejected(client):
+    assert client.post("/api/auth/register", json={"email": "d@example.com", "password": "short"}).status_code == 422
+    assert client.post("/api/auth/register", json={"email": "not-an-email", "password": "long enough pw"}).status_code == 422
+
+
+def test_duplicate_email_is_refused_without_saying_why(client, alice):
+    r = client.post("/api/auth/register", json={"email": "alice@example.com", "password": "another password"})
+    assert r.status_code == 409
+    assert "already" not in r.json()["detail"].lower()
+
+
+def test_wrong_password_and_unknown_email_get_the_same_answer(client, alice):
+    wrong = client.post("/api/auth/login", json={"email": "alice@example.com", "password": "wrong password"})
+    unknown = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "wrong password"})
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json() == unknown.json()
+
+
+def test_login_rotates_the_session(client, alice):
+    first = alice.cookies.get("session")
+    r = client.post("/api/auth/login", json={"email": "alice@example.com", "password": "correct horse battery"})
+    assert r.status_code == 200
+    assert r.json()["session_token"] != first
+
+
+def test_protected_routes_need_a_session(client):
+    for path in ("/api/papers", "/api/auth/me", "/api/settings", "/api/contradictions"):
+        assert client.get(path).status_code == 401, path
+
+
+def test_bearer_token_works_when_cookies_are_blocked(client):
+    token = client.post("/api/auth/register", json={"email": "e@example.com", "password": "correct horse battery"}).json()["session_token"]
+    client.cookies.clear()
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_logout_revokes_the_session_server_side(client):
+    token = client.post("/api/auth/register", json={"email": "f@example.com", "password": "correct horse battery"}).json()["session_token"]
+    assert client.post("/api/auth/logout").status_code == 200
+    client.cookies.clear()
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_expired_sessions_are_refused_and_deleted(client):
+    token = client.post("/api/auth/register", json={"email": "g@example.com", "password": "correct horse battery"}).json()["session_token"]
+    with api.db._cursor() as cur:
+        cur.execute("UPDATE sessions SET expires_at = '2000-01-01T00:00:00+00:00'")
+    client.cookies.clear()
+    r = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401
+    assert scalar("SELECT count(*) FROM sessions") == 0
+
+
+def test_sessions_are_not_stored_in_plaintext(client):
+    token = client.post("/api/auth/register", json={"email": "h@example.com", "password": "correct horse battery"}).json()["session_token"]
+    stored = column("SELECT token FROM sessions")
+    assert stored and token not in stored  # a database leak must not hand out live sessions
+
+
+def test_byok_key_is_encrypted_at_rest_and_never_returned(alice):
+    r = alice.put("/api/settings", json={"api_key": "sk-ant-user-secret-key"})
+    assert r.status_code == 200 and r.json()["has_api_key"] is True
+    stored = scalar("SELECT api_key_encrypted FROM users WHERE email = 'alice@example.com'")
+    assert stored and "sk-ant-user-secret-key" not in stored
+    settings = alice.get("/api/settings").json()
+    assert "sk-ant-user-secret-key" not in str(settings)
+    assert settings["api_key_masked"].strip("•") == ""
+
+
+def test_unknown_models_are_refused(alice):
+    assert alice.put("/api/settings", json={"model": "gpt-4o"}).status_code == 400
+
+
+def test_opus_is_never_run_on_the_server_key(alice):
+    import auth
+    alice.put("/api/settings", json={"model": "claude-opus-4-8"})
+    user = api.db.get_user_by_email("alice@example.com")
+    assert auth.resolve_user_model(user) == api.settings.anthropic_model
