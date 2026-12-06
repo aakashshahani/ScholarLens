@@ -100,9 +100,32 @@ def new_session_token() -> str:
     return secrets.token_urlsafe(32)  # 256 bits of entropy
 
 
-def session_expiry_iso() -> str:
-    expires = datetime.now(UTC) + timedelta(days=settings.session_ttl_days)
-    return expires.isoformat()
+def session_expiry_iso(*, demo: bool = False) -> str:
+    ttl = timedelta(hours=settings.demo_session_hours) if demo else timedelta(days=settings.session_ttl_days)
+    return (datetime.now(UTC) + ttl).isoformat()
+
+
+# ── Read-only demo ───────────────────────────────────────────
+
+# What a demo visitor may do besides reading: search (a cent of embedding,
+# rate limited per visitor), the graph (forced read-only) and the insight
+# feed (a DB read), and signing out. Everything else that writes or spends
+# model tokens is refused.
+_DEMO_WRITES_ALLOWED = {"/api/search", "/api/graph", "/api/insights", "/api/auth/logout"}
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+DEMO_READ_ONLY = ("This is the read-only demo library. Create a free account "
+                  "to upload and analyze your own papers.")
+
+
+def is_demo_user(user: User | None) -> bool:
+    return bool(user and settings.demo_email and user.email == settings.demo_email)
+
+
+def _enforce_demo_read_only(request: Request, user: User) -> None:
+    if (is_demo_user(user) and request.method not in _SAFE_METHODS
+            and request.url.path not in _DEMO_WRITES_ALLOWED):
+        raise HTTPException(status_code=403, detail=DEMO_READ_ONLY)
 
 
 def _is_expired(expires_at: str) -> bool:
@@ -156,6 +179,8 @@ def get_current_user(request: Request) -> User:
     if _is_expired(expires_at):
         _db.delete_session(token)  # clean up the dead row
         raise HTTPException(status_code=401, detail="Session expired")
+
+    _enforce_demo_read_only(request, user)
 
     # Per-endpoint rate limits run after dependencies resolve, so setting this
     # here makes them key on the account instead of the (shared) client IP.

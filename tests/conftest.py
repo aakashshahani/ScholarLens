@@ -41,6 +41,7 @@ os.environ.update({
     "RL_UPLOAD": "100000/hour",
     "RL_SEARCH": "100000/hour",
     "RL_CONTRADICTIONS": "100000/hour",
+    "RL_DEMO": "100000/hour",
     "ADMIN_TOKEN": "",
     "GMAIL_USER": "",
     "GMAIL_APP_PASSWORD": "",

@@ -179,6 +179,14 @@ class Settings:
     cookie_secure: bool = field(default_factory=lambda: _env_bool("COOKIE_SECURE", True))
     cookie_samesite: str = field(default_factory=_env_samesite)
 
+    # ── Read-only demo library ───────────────────────────────
+    # The account `python -m jobs.seed_demo` fills with a sample library.
+    # POST /api/auth/demo signs a visitor into it read-only; when the account
+    # doesn't exist the endpoint is a 404, so a fresh deploy has no demo.
+    demo_email: str = field(default_factory=lambda: _env_str("DEMO_EMAIL", "demo@scholarlens.app").lower())
+    demo_session_hours: int = field(default_factory=lambda: _env_int("DEMO_SESSION_HOURS", 24))
+    rl_demo: str = field(default_factory=lambda: _env_str("RL_DEMO", "30/hour"))
+
     rl_login: str = field(default_factory=lambda: _env_str("RL_LOGIN", "10/minute"))
     rl_register: str = field(default_factory=lambda: _env_str("RL_REGISTER", "5/hour"))
 

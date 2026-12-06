@@ -82,7 +82,9 @@ def _rate_key(request: Request) -> str:
     falling back to IP for unauthenticated endpoints (login, register).
     This prevents users behind shared NAT from consuming each other's quota."""
     user = getattr(request.state, "user", None)
-    if user and hasattr(user, "id"):
+    # Every demo visitor shares one account, so keying them by it would let
+    # one visitor use up everyone's quota: they're limited per IP instead.
+    if user and hasattr(user, "id") and not authlib.is_demo_user(user):
         return f"user:{user.id}"
     return get_remote_address(request)
 
@@ -457,6 +459,7 @@ def _public_user(user: User) -> dict:
         "free_action_limit": settings.free_action_limit,
         "free_sonnet_used": user.free_sonnet_used,
         "free_sonnet_limit": settings.free_sonnet_limit,
+        "is_demo": authlib.is_demo_user(user),
     }
 
 
@@ -528,7 +531,7 @@ def _require_password_auth():
 @limiter.limit(settings.rl_register)
 def register(request: Request, response: Response, req: RegisterRequest):
     email = req.email.lower().strip()
-    if db.get_user_by_email(email):
+    if email == settings.demo_email or db.get_user_by_email(email):
         raise HTTPException(status_code=409, detail="Unable to register with this email.")
     try:
         user = db.create_user(email, authlib.hash_password(req.password))
@@ -556,6 +559,21 @@ def login(request: Request, response: Response, req: LoginRequest):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     token = authlib.new_session_token()  # fresh token on every login (rotation)
     db.create_session(user.id, token, authlib.session_expiry_iso())
+    _set_session_cookie(response, token)
+    return {**_public_user(user), "session_token": token}
+
+
+@app.post("/api/auth/demo", dependencies=[Depends(_require_password_auth)])
+@limiter.limit(settings.rl_demo)
+def demo_login(request: Request, response: Response):
+    """Sign the visitor into the shared, read-only demo library. Each visitor
+    gets their own short-lived session; the account itself has an unusable
+    password, so this is the only way in."""
+    user = db.get_user_by_email(settings.demo_email) if settings.demo_email else None
+    if not user:
+        raise HTTPException(status_code=404, detail="The demo library isn't set up on this server.")
+    token = authlib.new_session_token()
+    db.create_session(user.id, token, authlib.session_expiry_iso(demo=True))
     _set_session_cookie(response, token)
     return {**_public_user(user), "session_token": token}
 
@@ -2129,7 +2147,7 @@ def build_graph(request: Request, req: GraphRequest, user: User = Depends(authli
     if len(papers) < 2:
         return {"nodes": [], "edges": [], "papers": []}
 
-    if req.compute:
+    if req.compute and not authlib.is_demo_user(user):  # the demo never spends tokens
         return _build_graph_compute(req, papers, authlib.resolve_user_api_key(user), _resolve_model_and_meter(user))
     return _build_graph_readonly(papers)
 
