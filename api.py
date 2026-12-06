@@ -563,6 +563,23 @@ def login(request: Request, response: Response, req: LoginRequest):
     return {**_public_user(user), "session_token": token}
 
 
+_demo_available_cache: dict[str, float | bool] = {"value": False, "checked": 0.0}
+
+
+@app.get("/api/auth/demo")
+@limiter.exempt
+def demo_available():
+    """Whether this server has a demo library, so the sign-in page only offers
+    the button when it will work. Cached for a minute: the landing page asks
+    on every visit and the answer almost never changes."""
+    now = _time.time()
+    if now - float(_demo_available_cache["checked"]) > 60:
+        exists = (settings.auth_provider != "clerk" and bool(settings.demo_email)
+                  and db.get_user_by_email(settings.demo_email) is not None)
+        _demo_available_cache.update(value=exists, checked=now)
+    return {"available": bool(_demo_available_cache["value"])}
+
+
 @app.post("/api/auth/demo", dependencies=[Depends(_require_password_auth)])
 @limiter.limit(settings.rl_demo)
 def demo_login(request: Request, response: Response):

@@ -37,7 +37,12 @@ def visitor(demo_library):
 
 
 def test_no_demo_account_means_no_demo(client):
+    assert client.get("/api/auth/demo").json() == {"available": False}
     assert client.post("/api/auth/demo").status_code == 404
+
+
+def test_availability_is_reported_once_the_account_exists(client, demo_library):
+    assert client.get("/api/auth/demo").json() == {"available": True}
 
 
 def test_visitor_can_read_the_library(visitor, demo_library):

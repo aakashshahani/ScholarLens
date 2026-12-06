@@ -95,6 +95,7 @@ def clean_state():
     _truncate()
     LLM.calls.clear()
     api.limiter.reset()
+    api._demo_available_cache.update(value=False, checked=0.0)
     for cache in ("_insight_cache", "_ask_cache", "_jobs"):
         obj = getattr(api, cache, None)
         if hasattr(obj, "clear"):
