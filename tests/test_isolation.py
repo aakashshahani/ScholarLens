@@ -58,3 +58,13 @@ def test_jobs_are_private(alice, bob, alices_paper):
 def test_health_does_not_leak_other_libraries(client, alices_paper):
     body = client.get("/api/health").json()
     assert body["papers"] == 0 and body["library_fingerprint"] == ""
+
+
+def test_agents_refuse_an_empty_scope_instead_of_reading_every_library(alices_paper):
+    """The API always passes the caller's ids; the agents must not widen a missing
+    scope to the whole database if some future caller forgets."""
+    import api
+    assert api.contradiction_agent.run_contradiction_scan(paper_ids=[]) == []
+    assert api.contradiction_agent.run_contradiction_scan(paper_ids=None) == []
+    assert api.hypothesis_agent.generate(paper_ids=None, user_id=None) == []
+    assert api.hypothesis_agent.generate(paper_ids=[], user_id=None) == []

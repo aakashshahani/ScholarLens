@@ -306,6 +306,12 @@ class HypothesisAgent:
 
         Impact: removed — no reliable signal available.
         """
+        # No scope means no library to ground in. The helpers below read a missing
+        # scope as "every paper" (they predate multi-user), so stop here rather
+        # than let a caller without ids pull in other users' conflicts.
+        if not paper_ids:
+            return []
+
         ph = self._paper_ids_hash(paper_ids)
         qh = self._question_hash(research_question)
 
