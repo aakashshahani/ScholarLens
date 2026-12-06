@@ -297,7 +297,7 @@ export default function ContradictionsPage() {
             <Card className="mb-6 fade-up">
               <div className="mb-5">
                 <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2.5">Scan depth</div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(Object.entries(PRESETS) as [Preset, typeof PRESETS[Preset]][]).map(([key, val]) => (
                     <button key={key} onClick={() => setPreset(key)}
                       className={`p-3 rounded-[var(--r-md)] border text-left t-all ${preset === key ? "bg-[var(--gen-dim)] border-[var(--gen-line)] text-[var(--text-1)]" : "bg-[var(--surface-1)] border-[var(--line)] text-[var(--text-2)] hover:border-[var(--line-2)]"}`}>
@@ -358,7 +358,7 @@ export default function ContradictionsPage() {
 
           {results.length > 0 && (
             <div className="fade-up">
-              <div className="grid grid-cols-4 gap-3 mb-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
                 {(["contradiction", "nuance", "support", "unrelated"] as const).map((type) => {
                   const on = filter === type;
                   return (

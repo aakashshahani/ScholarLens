@@ -783,7 +783,7 @@ export default function GraphPage() {
                 const cNodes = data.nodes.filter(n => cs.has(n.id));
                 const cEdges = data.edges.filter(e => cs.has(e.source) && cs.has(e.target) && e.relationship !== "unrelated");
                 return (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 270px", gap: 16 }}>
+                  <div className="grid grid-cols-1 md:grid-cols-[1fr_270px] gap-4">
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                       <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{cNodes.length} claims</div>
                       {cNodes.map(n => {
@@ -832,7 +832,7 @@ export default function GraphPage() {
               <div style={{ fontSize: 12, color: "var(--text-4)", marginBottom: 20, letterSpacing: "0.04em", textTransform: "uppercase" }}>
                 {clusters.length} debate cluster{clusters.length !== 1 ? "s" : ""} · sorted by conflict density
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(400px, 1fr))", gap: 13 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(400px, 100%), 1fr))", gap: 13 }}>
                 {clusters.map(c => {
                   const total = c.contradiction_count + c.support_count + c.nuance_count;
                   const density = total > 0 ? Math.round((c.contradiction_count / total) * 100) : 0;

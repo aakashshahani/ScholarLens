@@ -186,7 +186,7 @@ export default function Dashboard() {
       <div className="fade-up">
 
         {/* ── Header ─────────────────────────────────────── */}
-        <div className="flex items-start justify-between mb-7">
+        <div className="flex items-start justify-between gap-4 flex-wrap mb-7">
           <div>
             <h1 className="font-display text-[28px] text-[var(--text-1)] flex items-center gap-2.5 leading-tight">
               Situation room
@@ -203,7 +203,7 @@ export default function Dashboard() {
         </div>
 
         {/* ── Stat row ───────────────────────────────────── */}
-        <div className="grid grid-cols-5 gap-3 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
           {[
             { icon: <FileStack size={18} />,    value: paperCount,         label: "Papers",            color: "var(--gen)",     delay: 0,   href: "/library" },
             { icon: <CheckCircle2 size={18} />, value: analyzed,           label: "Fully analyzed",    color: "var(--support)", delay: 60,  href: "/library" },
@@ -243,7 +243,7 @@ export default function Dashboard() {
         )}
 
         {/* ── Spotlight row ──────────────────────────────── */}
-        <div className="grid grid-cols-4 gap-3 mb-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
           <SpotlightCard title="Top contradiction" accent="var(--contra)" glow="rgba(255,92,92,0.15)">
             {topContra ? (
               <>
@@ -345,7 +345,7 @@ export default function Dashboard() {
           <h2 className="font-display text-[15px] text-[var(--text-2)] mb-3 uppercase tracking-widest">
             Continue your research
           </h2>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <ActionCard href="/hypotheses"   icon={<FlaskConical size={17} />}  accent="var(--gen)"     title="Generate hypotheses"    desc="Create novel hypotheses from paper relationships." />
             <ActionCard href="/graph"        icon={<Network size={17} />}        accent="var(--support)" title="Explore knowledge graph" desc="Visualize connections between claims and papers." />
             <ActionCard href="/contradictions" icon={<AlertTriangle size={17} />} accent="var(--contra)"  title="Find contradictions"    desc="Scan for conflicts across your collection." />
