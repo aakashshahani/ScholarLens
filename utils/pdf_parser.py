@@ -274,6 +274,25 @@ def estimate_tokens(text: str) -> int:
 SKIP_SECTIONS = {"references", "appendix"}
 
 
+def _line_pieces(line: str, chunk_size: int):
+    """Yield the line whole when it is short, else word-aligned pieces of at
+    most a quarter chunk, so a chunk never overshoots chunk_size by more."""
+    max_chars = max(1, chunk_size)  # a quarter chunk: chunk_size tokens * 4 chars / 4
+    if len(line) <= max_chars:
+        yield line
+        return
+    piece: list[str] = []
+    length = 0
+    for word in line.split():
+        if piece and length + len(word) + 1 > max_chars:
+            yield " ".join(piece)
+            piece, length = [], 0
+        piece.append(word)
+        length += len(word) + 1
+    if piece:
+        yield " ".join(piece)
+
+
 def chunk_text(
     pages: list[ExtractedPage],
     chunk_size: int = 500,
@@ -342,13 +361,18 @@ def chunk_text(
             if current_page is None:
                 current_page = page.page_number
 
-            current_text += line + " "
+            # A line is normally short, but some PDFs extract a whole paragraph
+            # or page as one line. Feed long ones in pieces, or the size check
+            # below only runs after the entire line is in and one chunk ends up
+            # many times chunk_size.
+            for piece in _line_pieces(line, chunk_size):
+                current_text += piece + " "
 
-            # Size limit → flush mid-section
-            if estimate_tokens(current_text) >= chunk_size:
-                overlap_text = _flush(current_text, current_section, current_page)
-                current_text = overlap_text + " " if overlap_text else ""
-                current_page = page.page_number
+                # Size limit → flush mid-section
+                if estimate_tokens(current_text) >= chunk_size:
+                    overlap_text = _flush(current_text, current_section, current_page)
+                    current_text = overlap_text + " " if overlap_text else ""
+                    current_page = page.page_number
 
     # Flush remaining text
     if current_text.strip():
