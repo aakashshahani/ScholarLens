@@ -52,7 +52,7 @@ MODELS = {
 
 def cosine(a, b):
     import math
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(x * x for x in b))
     return dot / (na * nb) if na and nb else 0.0
@@ -81,8 +81,8 @@ def embed_pairs(gold, model_name, prefix):
 
 def diagnostic(sims_labels, model_label):
     """Print similarity distribution and judge whether the set can discriminate."""
-    surface = [s for s, l in sims_labels if l in SHOULD_SURFACE]
-    reject = [s for s, l in sims_labels if l not in SHOULD_SURFACE]
+    surface = [s for s, label in sims_labels if label in SHOULD_SURFACE]
+    reject = [s for s, label in sims_labels if label not in SHOULD_SURFACE]
 
     s_min, s_max = min(surface), max(surface)
     s_mean = sum(surface) / len(surface)
@@ -112,8 +112,8 @@ def diagnostic(sims_labels, model_label):
 
 def sweep(sims_labels, model_label):
     """Per-threshold recall on should-surface and rejection on should-reject."""
-    surface = [s for s, l in sims_labels if l in SHOULD_SURFACE]
-    reject = [s for s, l in sims_labels if l not in SHOULD_SURFACE]
+    surface = [s for s, label in sims_labels if label in SHOULD_SURFACE]
+    reject = [s for s, label in sims_labels if label not in SHOULD_SURFACE]
     n_s, n_r = len(surface), len(reject)
 
     print(f"\n=== {model_label} — threshold sweep ===")
@@ -123,7 +123,6 @@ def sweep(sims_labels, model_label):
     for t in THRESHOLDS:
         tp = sum(1 for s in surface if s >= t)   # related pairs that surface
         fp = sum(1 for s in reject if s >= t)    # unrelated pairs that leak in
-        fn = n_s - tp                            # related pairs missed
         tn = n_r - fp                            # unrelated correctly rejected
 
         recall = tp / n_s if n_s else 0.0

@@ -33,15 +33,14 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from anthropic import Anthropic
 
 from config import settings
-from utils.llm_json import parse_llm_json
-from db import Database, StoredRelationship, StoredClaim, HypothesisRun
+from db import Database, HypothesisRun, StoredClaim, StoredRelationship
 from utils import VectorStore
-
+from utils.llm_json import parse_llm_json
 
 # ── Novelty thresholds ───────────────────────────────────────
 # Cosine distance in [0, 1] where higher = more different from corpus.
@@ -69,7 +68,7 @@ class Hypothesis:
     novelty_tier: str               # "high", "medium", "low"
     grounding: str                  # "detected_conflicts" | "single_paper_gaps"
     research_question: str
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict:
         return {

@@ -19,8 +19,8 @@ a user's data):
 import threading
 
 import jwt
+from fastapi import HTTPException, Request
 from jwt import PyJWKClient
-from fastapi import Request, HTTPException
 
 from config import settings
 from db.database import Database, User
@@ -67,7 +67,10 @@ def verify_token(token: str) -> dict:
             leeway=30,
         )
     except jwt.PyJWTError as e:
-        raise HTTPException(401, f"Invalid session: {e}")
+        # The library's message says which check failed (expiry, issuer,
+        # signature); useful in the log, not something to tell the caller.
+        print(f"[clerk] token rejected: {e}")
+        raise HTTPException(401, "Invalid session") from None
 
 
 def _email_from_claims(claims: dict) -> str | None:

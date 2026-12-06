@@ -49,7 +49,6 @@ os.environ["UPLOAD_DIR"] = str(ROOT / "tests" / ".uploads")
 
 import anthropic  # noqa: E402
 import voyageai  # noqa: E402
-
 from fakes import FakeAnthropic, FakeVoyage  # noqa: E402
 
 LLM = FakeAnthropic()
@@ -57,8 +56,9 @@ VOYAGE = FakeVoyage()
 anthropic.Anthropic = lambda *a, **k: LLM  # agents import the name at module load
 voyageai.Client = lambda *a, **k: VOYAGE
 
-import api  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+
+import api  # noqa: E402
 
 TABLES = [
     "hypothesis_feedback", "followed_authors", "monitor_results", "paper_tags",

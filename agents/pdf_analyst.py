@@ -27,17 +27,16 @@ Analysis pipeline change:
 ask() is single-pass RAG: one embed, one pgvector search, one LLM call.
 """
 
-import re
 import concurrent.futures
+import re
 from pathlib import Path
 
 from anthropic import Anthropic
 
 from config import settings
+from db import AnalysisResult, Chunk, Database, Paper
+from utils import VectorStore, chunk_text, extract_pdf
 from utils.llm_json import parse_llm_json
-from db import Database, Paper, Chunk, AnalysisResult
-from utils import extract_pdf, chunk_text, VectorStore
-
 
 # ── Analysis type definitions ────────────────────────────────
 # Each entry defines one targeted analysis call.

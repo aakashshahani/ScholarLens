@@ -98,7 +98,7 @@ def vector_order(vs: "_VoyageEval", query: str, passages: list[str]) -> list[int
     docs = vs.embed_texts(passages)
 
     def cos_dist(a, b):
-        dot = sum(x * y for x, y in zip(a, b))
+        dot = sum(x * y for x, y in zip(a, b, strict=True))
         na = math.sqrt(sum(x * x for x in a))
         nb = math.sqrt(sum(x * x for x in b))
         return 1.0 - (dot / (na * nb)) if na and nb else 1.0

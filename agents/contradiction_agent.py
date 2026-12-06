@@ -34,17 +34,17 @@ import threading
 import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 from anthropic import Anthropic
 
-from config import settings
-from utils.llm_json import parse_llm_json
 from agents.pdf_analyst import _sanitize_for_xml
+from config import settings
 from db import Database, StoredClaim, StoredRelationship
 from utils import VectorStore
 from utils.bm25_index import BM25Index
+from utils.llm_json import parse_llm_json
 
 
 @dataclass
@@ -80,7 +80,7 @@ class ContradictionResult:
     resolution: str     # how future research could resolve it
     similarity: float = 0.0  # best similarity score from Stage 1
     retrieval_source: str = "dense"  # which retrieval pass surfaced this pair
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 def _stored_to_claim(sc: StoredClaim, paper_title: str) -> Claim:
@@ -260,7 +260,7 @@ class ContradictionAgent:
         if missing:
             new_vecs = self.vector_store.embed_texts([c.text for c in missing])
             with self._embed_lock:
-                for c, v in zip(missing, new_vecs):
+                for c, v in zip(missing, new_vecs, strict=True):
                     self._embed_cache[c.id] = np.asarray(v, dtype=np.float32)
         with self._embed_lock:
             out = []
@@ -691,8 +691,9 @@ class ContradictionAgent:
 
         Returns a list of Cluster dataclass instances.
         """
+        from datetime import datetime
+
         from db.database import Cluster
-        from datetime import datetime, timezone
 
         rels = self.db.list_relationships(
             paper_ids=paper_ids,
@@ -767,10 +768,10 @@ class ContradictionAgent:
             workers = min(self._LLM_WORKERS, len(to_name))
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
                 named = ex.map(lambda t: self._name_cluster(t[1], t[2], api_key, model), to_name)
-                for (idx, _, _), result in zip(to_name, named):
+                for (idx, _, _), result in zip(to_name, named, strict=True):
                     names[idx] = result
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         clusters = []
         for idx, comp in keep:
             comp_rels = rels_by_component[idx]

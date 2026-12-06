@@ -26,14 +26,14 @@ Env:
 import os
 import sys
 import time
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Allow `python jobs/run_monitor.py` as well as `python -m jobs.run_monitor`.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from db import Database
 from agents.monitoring_agent import MonitoringAgent, MonitorTopic
+from db import Database
 
 
 def _is_due(topic) -> bool:
@@ -47,7 +47,7 @@ def _is_due(topic) -> bool:
         if not last:
             return True
         try:
-            return datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(days=7)
+            return datetime.fromisoformat(last) < datetime.now(UTC) - timedelta(days=7)
         except ValueError:
             return True
     return True

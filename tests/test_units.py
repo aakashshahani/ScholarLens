@@ -8,11 +8,11 @@ from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm_json import parse_llm_json
 from utils.pdf_parser import chunk_text, detect_section, estimate_tokens
 
-
 # Evidence strength
 
 def test_rct_with_statistics_outscores_a_hedged_case_study():
-    strong = score_claim("A randomized controlled trial (n=600) found an effect size d=0.45, p<0.001, 95% CI [0.3, 0.6].")
+    strong = score_claim("A randomized controlled trial (n=600) found an effect size d=0.45, "
+                         "p<0.001, 95% CI [0.3, 0.6].")
     weak = score_claim("A preliminary case study suggests the method may help.")
     assert strong.score > weak.score
     assert strong.label == "strong" and weak.label == "weak"

@@ -1,11 +1,14 @@
 """Accounts, sessions and the BYOK key store."""
 
-import api
 from conftest import column, scalar
+
+import api
+
+PW = "correct horse battery"
 
 
 def test_register_sets_an_httponly_session_cookie(client):
-    r = client.post("/api/auth/register", json={"email": "Carol@Example.com", "password": "correct horse battery"})
+    r = client.post("/api/auth/register", json={"email": "Carol@Example.com", "password": PW})
     assert r.status_code == 200
     body = r.json()
     assert body["email"] == "carol@example.com"  # normalised
@@ -17,7 +20,8 @@ def test_register_sets_an_httponly_session_cookie(client):
 
 def test_short_passwords_and_bad_emails_are_rejected(client):
     assert client.post("/api/auth/register", json={"email": "d@example.com", "password": "short"}).status_code == 422
-    assert client.post("/api/auth/register", json={"email": "not-an-email", "password": "long enough pw"}).status_code == 422
+    bad_email = {"email": "not-an-email", "password": "long enough pw"}
+    assert client.post("/api/auth/register", json=bad_email).status_code == 422
 
 
 def test_duplicate_email_is_refused_without_saying_why(client, alice):
@@ -46,21 +50,21 @@ def test_protected_routes_need_a_session(client):
 
 
 def test_bearer_token_works_when_cookies_are_blocked(client):
-    token = client.post("/api/auth/register", json={"email": "e@example.com", "password": "correct horse battery"}).json()["session_token"]
+    token = client.post("/api/auth/register", json={"email": "e@example.com", "password": PW}).json()["session_token"]
     client.cookies.clear()
     assert client.get("/api/auth/me").status_code == 401
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
 
 
 def test_logout_revokes_the_session_server_side(client):
-    token = client.post("/api/auth/register", json={"email": "f@example.com", "password": "correct horse battery"}).json()["session_token"]
+    token = client.post("/api/auth/register", json={"email": "f@example.com", "password": PW}).json()["session_token"]
     assert client.post("/api/auth/logout").status_code == 200
     client.cookies.clear()
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_expired_sessions_are_refused_and_deleted(client):
-    token = client.post("/api/auth/register", json={"email": "g@example.com", "password": "correct horse battery"}).json()["session_token"]
+    token = client.post("/api/auth/register", json={"email": "g@example.com", "password": PW}).json()["session_token"]
     with api.db._cursor() as cur:
         cur.execute("UPDATE sessions SET expires_at = '2000-01-01T00:00:00+00:00'")
     client.cookies.clear()
@@ -70,7 +74,7 @@ def test_expired_sessions_are_refused_and_deleted(client):
 
 
 def test_sessions_are_not_stored_in_plaintext(client):
-    token = client.post("/api/auth/register", json={"email": "h@example.com", "password": "correct horse battery"}).json()["session_token"]
+    token = client.post("/api/auth/register", json={"email": "h@example.com", "password": PW}).json()["session_token"]
     stored = column("SELECT token FROM sessions")
     assert stored and token not in stored  # a database leak must not hand out live sessions
 

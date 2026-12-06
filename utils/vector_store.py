@@ -8,10 +8,9 @@ Model: voyage-3.5-lite — 1024 dims, improved retrieval quality over voyage-3-l
 at the same price ($0.02/M tokens). Requires: VOYAGE_API_KEY in environment.
 """
 
-from dataclasses import dataclass
-
 import threading
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import psycopg2
 import psycopg2.extras
@@ -195,7 +194,7 @@ class VectorStore:
                 [
                     (cid, pid, text, sec or "unknown", str(emb))
                     for cid, pid, text, sec, emb
-                    in zip(chunk_ids, paper_ids, texts, sections, embeddings)
+                    in zip(chunk_ids, paper_ids, texts, sections, embeddings, strict=True)
                 ],
             )
 

@@ -13,8 +13,8 @@ import re
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import psycopg2
 import psycopg2.extras
@@ -22,6 +22,7 @@ import psycopg2.pool
 from psycopg2.extras import RealDictCursor
 
 from config import settings
+
 
 def _token_digest(token: str) -> str:
     """What the sessions table stores instead of the token itself. A copy of
@@ -125,7 +126,7 @@ class Paper:
     full_text: str | None = None
     page_count: int | None = None
     user_id: str | None = None
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @staticmethod
     def new_id() -> str:
@@ -153,7 +154,7 @@ class AnalysisResult:
     paper_id: str
     analysis_type: str
     content: str
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @staticmethod
     def new_id() -> str:
@@ -170,7 +171,7 @@ class StoredClaim:
     evidence: str | None = None
     conditions: str | None = None
     source_quote: str | None = None
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @property
     def grounded(self) -> bool:
@@ -194,7 +195,7 @@ class StoredRelationship:
     stronger_evidence: str | None = None
     resolution: str | None = None
     similarity: float | None = None
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     user_feedback: str | None = None  # agree / disagree / flag, set by the owner
 
     @staticmethod
@@ -213,7 +214,7 @@ class User:
     library_name: str = "My Library"
     free_actions_used: int = 0
     free_sonnet_used: int = 0
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     # External identity (Clerk) when auth is delegated. The internal `id` stays
     # the durable key everything else (papers, claims) references — clerk_user_id
     # is just the link, so swapping auth providers never re-keys user data.
@@ -232,7 +233,7 @@ class HypothesisRun:
     research_question: str | None
     hypotheses: list[dict]
     grounding: str
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @staticmethod
     def new_id() -> str:
@@ -252,7 +253,7 @@ class Cluster:
     support_count: int
     nuance_count: int
     paper_count: int
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @staticmethod
     def new_id() -> str:
@@ -1070,14 +1071,16 @@ class Database:
             row = cur.fetchone()
             return self._row_to_hypothesis_run(row) if row else None
 
-    def get_recent_hypothesis_run(self, user_id: str, question_hash: str, paper_ids_hash: str, max_age_minutes: int = 5):
+    def get_recent_hypothesis_run(self, user_id: str, question_hash: str, paper_ids_hash: str,
+                                  max_age_minutes: int = 5):
         """Return most recent matching run within max_age_minutes, or None."""
         import hashlib as _hl
         from datetime import timedelta
-        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(minutes=max_age_minutes)).isoformat()
         with self._cursor() as cur:
             cur.execute(
-                "SELECT * FROM hypothesis_runs WHERE user_id = %s AND created_at > %s ORDER BY created_at DESC LIMIT 10",
+                "SELECT * FROM hypothesis_runs WHERE user_id = %s AND created_at > %s "
+                "ORDER BY created_at DESC LIMIT 10",
                 (user_id, cutoff),
             )
             rows = cur.fetchall()
@@ -1259,13 +1262,13 @@ class Database:
     def create_session(self, user_id: str, token: str, expires_at: str) -> Session:
         sess = Session(
             token=token, user_id=user_id,
-            created_at=datetime.now(timezone.utc).isoformat(),
+            created_at=datetime.now(UTC).isoformat(),
             expires_at=expires_at,
         )
         with self._cursor() as cur:
             cur.execute(
                 "DELETE FROM sessions WHERE user_id = %s AND expires_at < %s",
-                (user_id, datetime.now(timezone.utc).isoformat()),
+                (user_id, datetime.now(UTC).isoformat()),
             )
             cur.execute(
                 "INSERT INTO sessions (token, user_id, created_at, expires_at) "
@@ -1298,7 +1301,7 @@ class Database:
     def delete_expired_sessions(self) -> int:
         with self._cursor() as cur:
             cur.execute("DELETE FROM sessions WHERE expires_at < %s",
-                        (datetime.now(timezone.utc).isoformat(),))
+                        (datetime.now(UTC).isoformat(),))
             return cur.rowcount
 
     # ── Monitor topics ────────────────────────────────────────────────────────
@@ -1325,7 +1328,7 @@ class Database:
         cadence: str = "daily",
     ) -> MonitorTopicRow:
         topic_id = MonitorTopicRow.new_id()
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._cursor() as cur:
             cur.execute(
                 """INSERT INTO monitor_topics
@@ -1362,9 +1365,11 @@ class Database:
         """Update a topic's cadence and/or active state. Ownership-checked."""
         sets, params = [], []
         if cadence is not None:
-            sets.append("cadence = %s"); params.append(cadence)
+            sets.append("cadence = %s")
+            params.append(cadence)
         if is_active is not None:
-            sets.append("is_active = %s"); params.append(is_active)
+            sets.append("is_active = %s")
+            params.append(is_active)
         if not sets:
             return False
         params += [topic_id, user_id]
@@ -1399,7 +1404,7 @@ class Database:
                 """INSERT INTO followed_authors (id, user_id, name, created_at)
                    VALUES (%s, %s, %s, %s) ON CONFLICT (user_id, name) DO NOTHING
                    RETURNING id""",
-                (str(uuid.uuid4()), user_id, name, datetime.now(timezone.utc).isoformat()),
+                (str(uuid.uuid4()), user_id, name, datetime.now(UTC).isoformat()),
             )
             created = cur.fetchone() is not None
             return created
@@ -1424,7 +1429,7 @@ class Database:
         with self._cursor() as cur:
             cur.execute(
                 "UPDATE monitor_topics SET last_scanned_at = %s WHERE id = %s",
-                (datetime.now(timezone.utc).isoformat(), topic_id),
+                (datetime.now(UTC).isoformat(), topic_id),
             )
 
     def save_monitor_result(
@@ -1451,7 +1456,7 @@ class Database:
                      scanned_at=EXCLUDED.scanned_at""",
                 (str(uuid.uuid4()), user_id, topic_name, json.dumps(payload),
                  papers_found, papers_relevant,
-                 datetime.now(timezone.utc).isoformat()),
+                 datetime.now(UTC).isoformat()),
             )
 
     def get_monitor_results(self, user_id: str) -> list[dict]:
@@ -1505,7 +1510,7 @@ class Database:
                    VALUES (%s, %s, %s, %s, %s)
                    ON CONFLICT(paper_id, tag) DO NOTHING""",
                 (str(uuid.uuid4()), paper_id, user_id, tag,
-                 datetime.now(timezone.utc).isoformat()),
+                 datetime.now(UTC).isoformat()),
             )
             return cur.rowcount > 0
 
@@ -1583,7 +1588,7 @@ class Database:
                        ON CONFLICT (user_id, hypothesis_id) DO UPDATE SET
                          verdict = EXCLUDED.verdict, created_at = EXCLUDED.created_at""",
                     (str(uuid.uuid4()), user_id, hyp_id, verdict,
-                     datetime.now(timezone.utc).isoformat()),
+                     datetime.now(UTC).isoformat()),
                 )
 
     def get_hypothesis_feedback(self, user_id: str) -> dict[str, str]:

@@ -3,7 +3,6 @@
 import time
 
 import pytest
-
 from fakes import make_pdf
 
 

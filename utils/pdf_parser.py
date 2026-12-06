@@ -232,8 +232,8 @@ def _ocr_fallback(
     """Run OCR on pages that produced little or no text via PyMuPDF.
     Returns a new pages list with OCR text substituted where applicable."""
     try:
-        from pdf2image import convert_from_path
         import pytesseract
+        from pdf2image import convert_from_path
     except ImportError:
         return original_pages  # OCR deps not installed — return as-is
 

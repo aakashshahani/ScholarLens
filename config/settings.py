@@ -4,8 +4,8 @@ Copy .env.example to .env and fill in your keys.
 """
 
 import os
-from pathlib import Path
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # Auto-load .env file if it exists
 BASE_DIR = Path(__file__).resolve().parent.parent

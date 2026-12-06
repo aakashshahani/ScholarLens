@@ -15,19 +15,19 @@ A researcher configures their topics once, and ScholarLens watches the field for
 import html as _html
 import os
 import re
+import smtplib
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-
-import smtplib
+from datetime import UTC, datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+
 from anthropic import Anthropic
 
+from agents.paper_import import ImportResult, PaperImporter
 from config import settings
 from db import Database
 from utils import VectorStore
-from agents.paper_import import PaperImporter, ImportResult
 
 
 @dataclass
@@ -145,7 +145,7 @@ class MonitoringAgent:
                 papers_found=len(unique),
                 papers_relevant=0,
                 scored_papers=[],
-                scan_time=datetime.now(timezone.utc).isoformat(),
+                scan_time=datetime.now(UTC).isoformat(),
             )
 
         # Score relevance with the cross-encoder reranker, querying against the
@@ -159,7 +159,7 @@ class MonitoringAgent:
             papers_found=len(unique),
             papers_relevant=len(scored),
             scored_papers=scored,
-            scan_time=datetime.now(timezone.utc).isoformat(),
+            scan_time=datetime.now(UTC).isoformat(),
         )
 
     def _score_relevance(
@@ -200,7 +200,7 @@ class MonitoringAgent:
         return [
             ScoredPaper(paper=candidates[i], relevance_score=round(float(s), 3),
                         relevance_reason=reason)
-            for (i, s), reason in zip(kept, reasons)
+            for (i, s), reason in zip(kept, reasons, strict=True)
         ]
 
     def _library_reasons(self, abstracts: list[str],
@@ -260,7 +260,7 @@ class MonitoringAgent:
             abstracts = [p.abstract[:400] for p in papers]
             embeddings = self.vector_store.embed_texts(abstracts)
             matches: list[tuple[ImportResult, float, str]] = []
-            for paper, embedding in zip(papers, embeddings):
+            for paper, embedding in zip(papers, embeddings, strict=True):
                 try:
                     results = self.vector_store.search_by_embedding(
                         embedding=embedding, n_results=3, paper_ids=lib_ids)

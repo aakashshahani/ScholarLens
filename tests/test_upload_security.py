@@ -4,10 +4,10 @@ import os
 import socket
 
 import pytest
+from fakes import make_pdf
 
 import api
 from agents import paper_import
-from fakes import make_pdf
 
 
 def test_renamed_non_pdf_is_rejected(alice):

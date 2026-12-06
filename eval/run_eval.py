@@ -21,7 +21,7 @@ import json
 import sys
 import uuid
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # ── Resolve imports ──────────────────────────────────────────
@@ -32,7 +32,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from agents.contradiction_agent import Claim, ClaimPair, ContradictionAgent
-
 
 # ── Constants ────────────────────────────────────────────────
 
@@ -105,7 +104,7 @@ def compute_metrics(
 
     # Confusion matrix: matrix[gold][pred] = count
     matrix = {g: {p: 0 for p in RELATIONSHIP_LABELS} for g in RELATIONSHIP_LABELS}
-    for g, p in zip(gold_labels, pred_labels):
+    for g, p in zip(gold_labels, pred_labels, strict=True):
         if g in matrix and p in matrix[g]:
             matrix[g][p] += 1
 
@@ -128,7 +127,7 @@ def compute_metrics(
         }
 
     # Overall
-    correct = sum(1 for g, p in zip(gold_labels, pred_labels) if g == p)
+    correct = sum(1 for g, p in zip(gold_labels, pred_labels, strict=True) if g == p)
     accuracy = correct / len(gold_labels) if gold_labels else 0.0
     macro_f1 = sum(pc["f1"] for pc in per_class.values()) / len(per_class)
 
@@ -163,7 +162,7 @@ def compute_category_accuracy(
 ) -> dict:
     """How often the engine gets the category right, broken down by category."""
     counts = defaultdict(lambda: {"correct": 0, "total": 0})
-    for g, p in zip(gold_categories, pred_categories):
+    for g, p in zip(gold_categories, pred_categories, strict=True):
         counts[g]["total"] += 1
         if g == p:
             counts[g]["correct"] += 1
@@ -183,7 +182,7 @@ def compute_category_accuracy(
 def print_confusion_matrix(matrix: dict):
     labels = RELATIONSHIP_LABELS
     # Header
-    header = f"{'':>15}" + "".join(f"{l:>15}" for l in labels)
+    header = f"{'':>15}" + "".join(f"{label:>15}" for label in labels)
     print(header)
     print("-" * len(header))
     for gold_label in labels:
@@ -254,7 +253,7 @@ def run_eval(gold: list[dict]) -> dict:
 
     print(f"Running eval on {len(gold)} pairs...\n")
 
-    for i, entry in enumerate(gold):
+    for entry in gold:
         pair = entry_to_pair(entry)
         gold_label = entry["label"]
         gold_cat = entry.get("category", "unknown")
@@ -315,7 +314,7 @@ def run_eval(gold: list[dict]) -> dict:
         "per_domain": per_domain,
         "disagreements": disagreements,
         "predictions": all_predictions,
-        "run_time": datetime.now(timezone.utc).isoformat(),
+        "run_time": datetime.now(UTC).isoformat(),
         "gold_file": str(DEFAULT_GOLD),
         "num_pairs": len(gold),
     }
@@ -330,7 +329,7 @@ def compute_cohens_kappa(gold_labels: list[str], pred_labels: list[str]) -> floa
     n = len(gold_labels)
     if n == 0:
         return 0.0
-    observed = sum(1 for g, p in zip(gold_labels, pred_labels) if g == p) / n
+    observed = sum(1 for g, p in zip(gold_labels, pred_labels, strict=True) if g == p) / n
     gold_counts = Counter(gold_labels)
     pred_counts = Counter(pred_labels)
     all_labels = set(gold_labels) | set(pred_labels)
@@ -356,10 +355,10 @@ def compute_binary_tension(gold_labels: list[str], pred_labels: list[str]) -> di
         return "tension" if lbl in ("contradiction", "nuance") else "no_tension"
     gb = [to_binary(g) for g in gold_labels]
     pb = [to_binary(p) for p in pred_labels]
-    tp = sum(1 for g, p in zip(gb, pb) if g == "tension" and p == "tension")
-    fp = sum(1 for g, p in zip(gb, pb) if g == "no_tension" and p == "tension")
-    fn = sum(1 for g, p in zip(gb, pb) if g == "tension" and p == "no_tension")
-    tn = sum(1 for g, p in zip(gb, pb) if g == "no_tension" and p == "no_tension")
+    tp = sum(1 for g, p in zip(gb, pb, strict=True) if g == "tension" and p == "tension")
+    fp = sum(1 for g, p in zip(gb, pb, strict=True) if g == "no_tension" and p == "tension")
+    fn = sum(1 for g, p in zip(gb, pb, strict=True) if g == "tension" and p == "no_tension")
+    tn = sum(1 for g, p in zip(gb, pb, strict=True) if g == "no_tension" and p == "no_tension")
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0

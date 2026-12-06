@@ -16,11 +16,11 @@ Design (see SECURITY notes):
 """
 
 import secrets
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Request, HTTPException
+from fastapi import HTTPException, Request
 
 from config import settings
 from db.database import Database, User
@@ -75,7 +75,7 @@ def _fernet() -> Fernet:
         raise HTTPException(
             status_code=500,
             detail="Server encryption key is invalid.",
-        )
+        ) from None
 
 
 def encrypt_api_key(plaintext: str) -> str:
@@ -91,7 +91,7 @@ def decrypt_api_key(token: str) -> str:
         raise HTTPException(
             status_code=500,
             detail="Stored API key could not be decrypted (server key changed?).",
-        )
+        ) from None
 
 
 # ── Sessions ─────────────────────────────────────────────────
@@ -101,13 +101,13 @@ def new_session_token() -> str:
 
 
 def session_expiry_iso() -> str:
-    expires = datetime.now(timezone.utc) + timedelta(days=settings.session_ttl_days)
+    expires = datetime.now(UTC) + timedelta(days=settings.session_ttl_days)
     return expires.isoformat()
 
 
 def _is_expired(expires_at: str) -> bool:
     try:
-        return datetime.fromisoformat(expires_at) < datetime.now(timezone.utc)
+        return datetime.fromisoformat(expires_at) < datetime.now(UTC)
     except ValueError:
         return True  # unparseable -> treat as expired (fail closed)
 

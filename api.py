@@ -14,44 +14,50 @@ from pathlib import Path
 # Ensure project root is on path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import json
 import os
 import re
-import threading
-import json
-import uuid
 import secrets
+import threading
+import uuid
+from typing import Annotated, NamedTuple
 
 import psycopg2.errors
-
 from fastapi import (
-    FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Query,
-    Request, Header, Depends, Response,
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
 )
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, EmailStr, field_validator
-from typing import Annotated, NamedTuple, Optional
-
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
 
-from config import settings, UPLOAD_DIR
-from db import Database, Paper
-from db.database import User
 import auth as authlib
 from agents import (
-    PDFAnalysisAgent,
     ContradictionAgent,
     HypothesisAgent,
-    PaperImporter,
     MonitoringAgent,
     MonitorTopic,
+    PaperImporter,
+    PDFAnalysisAgent,
 )
 from agents.paper_import import ImportResult
-from utils.evidence_strength import score_claim, evidence_gap
+from config import UPLOAD_DIR, settings
+from db import Database, Paper
+from db.database import User
+from utils.evidence_strength import evidence_gap, score_claim
 
 # ── App Setup ────────────────────────────────────────────────
 
@@ -137,7 +143,7 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
 # ── Admin gate ───────────────────────────────────────────────
 # Guards expensive maintenance endpoints. When ADMIN_TOKEN is unset the gate
 # fails closed (403) — so these are dead in prod unless deliberately enabled.
-def require_admin(x_admin_token: Optional[str] = Header(default=None)):
+def require_admin(x_admin_token: str | None = Header(default=None)):
     expected = settings.admin_token
     if not expected or not x_admin_token or not secrets.compare_digest(x_admin_token, expected):
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -145,7 +151,7 @@ def require_admin(x_admin_token: Optional[str] = Header(default=None)):
 
 
 # ── Upload helpers ───────────────────────────────────────────
-def _safe_display_name(name: Optional[str]) -> str:
+def _safe_display_name(name: str | None) -> str:
     """Sanitize a client-supplied filename for DISPLAY/storage only — never for
     the on-disk path. Strips any directory components and disallowed chars."""
     if not name:
@@ -256,7 +262,7 @@ def _invalidate_library_caches():
 class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=settings.max_query_len)
     n_results: int = Field(10, ge=1, le=50)
-    paper_id: Optional[str] = None
+    paper_id: str | None = None
 
 
 class _ChatMessage(BaseModel):
@@ -266,19 +272,19 @@ class _ChatMessage(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=settings.max_query_len)
-    paper_id: Optional[str] = None
-    history: Optional[list[_ChatMessage]] = Field(None, max_length=20)
+    paper_id: str | None = None
+    history: list[_ChatMessage] | None = Field(None, max_length=20)
 
 
 class ContradictionRequest(BaseModel):
-    paper_ids: Optional[list[str]] = None
+    paper_ids: list[str] | None = None
     similarity_threshold: float = Field(0.5, ge=0.0, le=1.0)
     max_pairs: int = Field(50, ge=1, le=120)
 
 
 class HypothesisRequest(BaseModel):
-    research_question: Optional[str] = Field(None, max_length=settings.max_query_len)
-    paper_ids: Optional[list[str]] = None
+    research_question: str | None = Field(None, max_length=settings.max_query_len)
+    paper_ids: list[str] | None = None
     num_hypotheses: int = Field(5, ge=1, le=10)
     # Pass refresh=true to bypass the output cache and force regeneration.
     # Useful when you've added papers or run a new contradiction scan and
@@ -304,11 +310,11 @@ class ImportAddRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=1000)
     authors: list[_AuthorName] = Field(..., max_length=50)
     abstract: str = Field(..., max_length=10_000)
-    year: Optional[int] = Field(None, ge=1000, le=2100)
+    year: int | None = Field(None, ge=1000, le=2100)
     source: str = Field(..., max_length=50)
     source_id: str = Field(..., max_length=200)
-    doi: Optional[str] = Field(None, max_length=200)
-    pdf_url: Optional[str] = Field(None, max_length=2000)
+    doi: str | None = Field(None, max_length=200)
+    pdf_url: str | None = Field(None, max_length=2000)
     url: str = Field(..., max_length=2000)
 
     @field_validator("source")
@@ -350,7 +356,7 @@ class _MonitorTopicInput(BaseModel):
 
 class MonitorRequest(BaseModel):
     topics: list[_MonitorTopicInput] = Field(..., min_length=1, max_length=10)
-    email: Optional[str] = Field(None, max_length=320)
+    email: str | None = Field(None, max_length=320)
     relevance_threshold: float = Field(0.5, ge=0.0, le=1.0)
     max_per_source: int = Field(5, ge=1, le=20)
 
@@ -402,10 +408,10 @@ class LoginRequest(BaseModel):
 class SettingsUpdateRequest(BaseModel):
     # All optional — only provided fields change. For api_key and digest_email,
     # an empty string "" means "clear it"; omitting the field means "leave it".
-    model: Optional[str] = Field(None, max_length=80)
-    digest_email: Optional[str] = Field(None, max_length=320)
-    library_name: Optional[str] = Field(None, max_length=120)
-    api_key: Optional[str] = Field(None, max_length=200)
+    model: str | None = Field(None, max_length=80)
+    digest_email: str | None = Field(None, max_length=320)
+    library_name: str | None = Field(None, max_length=120)
+    api_key: str | None = Field(None, max_length=200)
 
     @field_validator("digest_email")
     @classmethod
@@ -422,7 +428,7 @@ class SettingsUpdateRequest(BaseModel):
 
 class TestKeyRequest(BaseModel):
     # If omitted, the stored key is tested instead.
-    api_key: Optional[str] = Field(None, max_length=200)
+    api_key: str | None = Field(None, max_length=200)
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -528,7 +534,7 @@ def register(request: Request, response: Response, req: RegisterRequest):
         user = db.create_user(email, authlib.hash_password(req.password))
     except psycopg2.errors.UniqueViolation:
         # Lost a race with a concurrent registration for the same email.
-        raise HTTPException(status_code=409, detail="Unable to register with this email.")
+        raise HTTPException(status_code=409, detail="Unable to register with this email.") from None
     # The very first account adopts any pre-auth (unowned) papers, so existing
     # test data isn't stranded once scoping turns on. Fires exactly once.
     if db.count_users() == 1:
@@ -702,7 +708,7 @@ def fix_abstracts():
 
 @app.get("/api/papers")
 def list_papers(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-                tag: Optional[str] = Query(None),
+                tag: str | None = Query(None),
                 user: User = Depends(authlib.get_current_user)):
     papers = db.list_papers(limit=limit, offset=offset, user_id=user.id, tag=tag)
     if not papers:
@@ -731,6 +737,7 @@ def list_papers(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=
 
 import re as _re
 
+
 def _strip_scaffolding(text: str) -> str:
     """Remove prompt-scaffolding labels and unrendered markdown syntax from
     stored analysis content. The UI renders this as plain text, so leftover
@@ -741,7 +748,8 @@ def _strip_scaffolding(text: str) -> str:
     for line in lines:
         stripped = line.strip()
         # Skip standalone scaffolding header lines
-        if _re.match(r"^(TITLE|OBJECTIVE|APPROACH|FINDINGS|METHODS|LIMITATIONS|KEY CLAIMS|RESEARCH GAPS|SUMMARY|SECTION)\s*:", stripped, _re.IGNORECASE):
+        if _re.match(r"^(TITLE|OBJECTIVE|APPROACH|FINDINGS|METHODS|LIMITATIONS|KEY CLAIMS|RESEARCH GAPS"
+                     r"|SUMMARY|SECTION)\s*:", stripped, _re.IGNORECASE):
             continue
         # Strip leading ## / ### markdown headers (keep the text after)
         line = _re.sub(r"^#{1,6}\s+", "", line)
@@ -893,7 +901,7 @@ async def upload_paper(
     try:
         content = await _read_pdf_upload(file)
     except _UploadRejected as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+        raise HTTPException(status_code=e.status_code, detail=e.message) from None
 
     user_key = authlib.resolve_user_api_key(user)
     model = await run_in_threadpool(_resolve_model_and_meter, user)
@@ -901,7 +909,7 @@ async def upload_paper(
         status, paper = await run_in_threadpool(
             _ingest_upload, content, file.filename, user, user_key, model)
     except _UploadRejected as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+        raise HTTPException(status_code=e.status_code, detail=e.message) from None
 
     if status == "duplicate":
         return {
@@ -979,7 +987,8 @@ def search_papers(request: Request, req: SearchRequest,
     if indexed == 0:
         raise HTTPException(
             status_code=409,
-            detail="None of your papers have been indexed for search yet. Open each paper and click 'Re-analyze' to enable search.",
+            detail=("None of your papers have been indexed for search yet. "
+                    "Open each paper and click 'Re-analyze' to enable search."),
         )
 
     try:
@@ -1012,6 +1021,7 @@ def search_papers(request: Request, req: SearchRequest,
 
 
 import hashlib as _hashlib
+
 _ask_cache: dict[str, dict] = {}
 _ask_lock = threading.Lock()  # background asks write while requests read
 _ASK_CACHE_TTL = 3600  # 1 hour
@@ -1764,8 +1774,8 @@ def create_monitor_topic(
 
 
 class TopicUpdateRequest(BaseModel):
-    cadence: Optional[str] = Field(None, pattern="^(daily|weekly|paused)$")
-    is_active: Optional[bool] = None
+    cadence: str | None = Field(None, pattern="^(daily|weekly|paused)$")
+    is_active: bool | None = None
 
 
 @app.patch("/api/monitor/topics/{topic_id}")
@@ -1905,13 +1915,13 @@ def test_digest(request: Request, user: User = Depends(authlib.get_current_user)
         }
     except Exception as e:
         print(f"[test-digest] {e}")
-        raise HTTPException(status_code=500, detail="Digest failed. Check server logs.")
+        raise HTTPException(status_code=500, detail="Digest failed. Check server logs.") from e
 
 
 # ── Knowledge Graph ──────────────────────────────────────────
 
 class GraphRequest(BaseModel):
-    paper_ids: Optional[list[str]] = None
+    paper_ids: list[str] | None = None
     similarity_threshold: float = Field(0.40, ge=0.0, le=1.0)
     max_pairs: int = Field(120, ge=1, le=500)
     compute: bool = False
@@ -2127,7 +2137,7 @@ def build_graph(request: Request, req: GraphRequest, user: User = Depends(authli
 # ── Clusters ──────────────────────────────────────────────────────────────────
 
 class ClusterRequest(BaseModel):
-    paper_ids: Optional[list[str]] = None
+    paper_ids: list[str] | None = None
 
 
 def _cluster_bg(job_id: str, scope: list[str], api_key: str | None, model: str, user_id: str):
@@ -2203,7 +2213,7 @@ def detect_clusters(request: Request, req: ClusterRequest,
 # ── Insight Feed ─────────────────────────────────────────────
 
 class InsightRequest(BaseModel):
-    paper_ids: Optional[list[str]] = None
+    paper_ids: list[str] | None = None
     limit: int = Field(30, ge=1, le=200)
 
 
@@ -2299,14 +2309,16 @@ def insight_feed(request: Request, req: InsightRequest, user: User = Depends(aut
             first_sentence = _strip_paper_prefix(first_sentence, ta, tb)
 
             if rel.relationship == "contradiction":
-                headline = _truncate(first_sentence, 120) if first_sentence else f"Conflicting findings between {ta[:40]} and {tb[:40]}"
+                headline = (_truncate(first_sentence, 120) if first_sentence
+                            else f"Conflicting findings between {ta[:40]} and {tb[:40]}")
                 insights.append({
                     "id": rel.id, "type": "contradiction", "headline": headline,
                     "claim": "", "detail": explanation,
                     "papers": [ta, tb], "created_at": rel.created_at,
                 })
             elif rel.relationship == "support":
-                headline = _truncate(first_sentence, 120) if first_sentence else f"Converging evidence across {ta[:40]} and {tb[:40]}"
+                headline = (_truncate(first_sentence, 120) if first_sentence
+                            else f"Converging evidence across {ta[:40]} and {tb[:40]}")
                 insights.append({
                     "id": rel.id, "type": "consensus", "headline": headline,
                     "claim": "", "detail": explanation,
@@ -2314,7 +2326,8 @@ def insight_feed(request: Request, req: InsightRequest, user: User = Depends(aut
                 })
             elif rel.relationship == "nuance":
                 if len(explanation) > 80:
-                    headline = _truncate(first_sentence, 120) if first_sentence else f"Boundary condition between {ta[:40]} and {tb[:40]}"
+                    headline = (_truncate(first_sentence, 120) if first_sentence
+                                else f"Boundary condition between {ta[:40]} and {tb[:40]}")
                     insights.append({
                         "id": rel.id, "type": "gap", "headline": headline,
                         "claim": "", "detail": explanation,
@@ -2336,7 +2349,7 @@ def insight_feed(request: Request, req: InsightRequest, user: User = Depends(aut
             continue
         for a in analyses:
             if a.analysis_type == "research_gaps" and a.content:
-                lines = [l.strip() for l in a.content.strip().split("\n") if l.strip()]
+                lines = [ln.strip() for ln in a.content.strip().split("\n") if ln.strip()]
                 first = lines[0][:180] if lines else ""
                 # Fix Windows-1252 mojibake stored by older pipeline runs
                 first = (first
