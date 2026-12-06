@@ -92,3 +92,49 @@ def test_llm_json_survives_wrapping(raw):
 @pytest.mark.parametrize("distance,tier", [(0.1, "highly_relevant"), (0.4, "related"), (0.9, "tangential")])
 def test_relevance_tiers(distance, tier):
     assert settings.relevance_tier(distance) == tier
+
+
+# Column detection
+
+def _two_columns(split_at: float, width: float = 612.0, rows: int = 12):
+    """Block spans for a two-column page whose gutter sits at split_at."""
+    left = [(54.0, split_at - 12) for _ in range(rows)]
+    right = [(split_at + 12, width - 54) for _ in range(rows)]
+    return left + right
+
+
+@pytest.mark.parametrize("split_at", [306.0, 245.0, 360.0])
+def test_column_gutter_is_found_wherever_it_is(split_at):
+    from utils.pdf_parser import _find_column_split
+    found = _find_column_split(_two_columns(split_at), 612.0)
+    assert found is not None and abs(found - split_at) < 1.0
+
+
+def test_single_column_page_is_not_split():
+    from utils.pdf_parser import _find_column_split
+    assert _find_column_split([(72.0, 540.0)] * 20, 612.0) is None
+
+
+def test_a_full_width_title_does_not_break_detection():
+    from utils.pdf_parser import _find_column_split
+    spans = [(72.0, 540.0)] + _two_columns(300.0)
+    assert abs(_find_column_split(spans, 612.0) - 300.0) < 1.0
+
+
+def test_off_centre_two_column_pdf_reads_left_column_first(tmp_path):
+    """Columns split at about a third of the page: the old fixed-centre split
+    saw every block as left of centre and interleaved the two columns."""
+    import fitz
+
+    from utils.pdf_parser import extract_pdf
+    doc = fitz.open()
+    page = doc.new_page()  # 612 x 792
+    for top in (72, 300, 528):
+        left = "\n".join(f"LEFT{top}-{i} words in the narrow left column" for i in range(8))
+        right = "\n".join(f"RIGHT{top}-{i} words in the wide right column of this page" for i in range(8))
+        page.insert_textbox(fitz.Rect(54, top, 196, top + 200), left, fontsize=8)
+        page.insert_textbox(fitz.Rect(220, top, 560, top + 200), right, fontsize=8)
+    path = tmp_path / "cols.pdf"
+    doc.save(str(path))
+    text = extract_pdf(path).pages[0].text
+    assert text.index("LEFT528-7") < text.index("RIGHT72-0")  # whole left column before the right

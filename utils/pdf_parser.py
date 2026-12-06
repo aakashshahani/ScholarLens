@@ -109,42 +109,46 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
-def _find_column_split(x_origins: list[float], page_width: float) -> float | None:
+def _find_column_split(spans: list[tuple[float, float]], page_width: float) -> float | None:
     """
-    Given the x-origin of every text block on a page, decide whether the page
-    has two columns and if so return the x-coordinate of the gap between them.
+    Given the horizontal extent (x0, x1) of every text block on a page, decide
+    whether the page has two columns and, if so, return the x-coordinate of the
+    gutter between them.
 
-    Strategy: bucket x-origins into left-half vs right-half of the page.
-    If both halves are meaningfully populated and the gap region is sparse,
-    return the midpoint as the split. Otherwise return None (single column).
+    The gutter is searched for, not assumed to be the page centre: every block
+    edge in the middle 30-70% of the page is a candidate, and the candidate
+    that the fewest blocks straddle wins (ties go to the more balanced split).
+    The page counts as two columns when both sides hold over 20% of the blocks
+    and under 10% straddle the gutter (a title or a full-width figure caption).
+    The split returned is the middle of the empty band between the columns.
 
-    This is intentionally simple — academic two-column layouts have a clear
-    gutter, so a coarse bucket check is sufficient without k-means or gap
-    analysis.
+    A fixed centre split misreads layouts whose columns aren't symmetric: with
+    columns split at 40% of the width, every right-column block starts left of
+    centre and the page reads as one column, interleaving the two.
     """
-    if not x_origins:
+    if not spans:
         return None
+    total = len(spans)
+    lo, hi = page_width * 0.30, page_width * 0.70
+    candidates = {page_width / 2}
+    candidates.update(x for x0, x1 in spans for x in (x0, x1) if lo <= x <= hi)
 
-    mid = page_width / 2
-    margin = page_width * 0.05   # ignore blocks within 5% of centre (headers etc)
+    best: tuple[int, int, float] | None = None  # (straddling, imbalance, x)
+    for g in candidates:
+        left = sum(1 for _, x1 in spans if x1 <= g)
+        right = sum(1 for x0, _ in spans if x0 >= g)
+        key = (total - left - right, abs(left - right), g)
+        if best is None or key < best:
+            best = key
+    straddling, _, g = best
 
-    left  = [x for x in x_origins if x < mid - margin]
-    right = [x for x in x_origins if x > mid + margin]
-    gap   = [x for x in x_origins if mid - margin <= x <= mid + margin]
-
-    total = len(x_origins)
-    if total == 0:
+    left_spans = [(x0, x1) for x0, x1 in spans if x1 <= g]
+    right_spans = [(x0, x1) for x0, x1 in spans if x0 >= g]
+    if len(left_spans) / total <= 0.20 or len(right_spans) / total <= 0.20 or straddling / total >= 0.10:
         return None
-
-    left_frac  = len(left)  / total
-    right_frac = len(right) / total
-    gap_frac   = len(gap)   / total
-
-    # Two-column: both sides populated, gap sparse
-    if left_frac > 0.20 and right_frac > 0.20 and gap_frac < 0.10:
-        return mid
-
-    return None
+    left_edge = max(x1 for _, x1 in left_spans)
+    right_edge = min(x0 for x0, _ in right_spans)
+    return (left_edge + right_edge) / 2 if left_edge < right_edge else g
 
 
 def extract_pdf(file_path: str | Path) -> ExtractedPaper:
@@ -188,8 +192,7 @@ def extract_pdf(file_path: str | Path) -> ExtractedPaper:
             pages.append(ExtractedPage(page_number=page_num + 1, text=""))
             continue
 
-        x_origins   = [b[0] for b in text_blocks]
-        split_x     = _find_column_split(x_origins, page_width)
+        split_x     = _find_column_split([(b[0], b[2]) for b in text_blocks], page_width)
 
         if split_x is not None:
             # Two-column: sort left blocks by y, then right blocks by y
