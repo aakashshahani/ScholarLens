@@ -136,7 +136,9 @@ class MonitoringAgent:
                 unique.append(r)
 
         # Filter out papers already in library (by title similarity)
-        existing_titles = lib_titles if lib_titles is not None else {t.lower().strip()[:60] for t in self.db.paper_title_map().values()}
+        # Callers pass the user's own titles; without them nothing is filtered,
+        # rather than filtering against every user's library.
+        existing_titles = lib_titles if lib_titles is not None else set()
         new_papers = [r for r in unique if r.title.lower().strip()[:60] not in existing_titles]
 
         if not new_papers:
