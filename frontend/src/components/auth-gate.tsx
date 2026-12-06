@@ -1,5 +1,6 @@
 "use client";
 
+import { DemoButton } from "@/components/demo";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
@@ -204,6 +205,12 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
         {isRegister ? "Already have an account? " : "New here? "}
         <span className="text-[var(--gen)]">{isRegister ? "Sign in" : "Create one"}</span>
       </button>
+      <div className="relative z-10 mt-3 fade-up">
+        <DemoButton
+          label="Or explore the demo library without an account"
+          className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-3)] hover:text-[var(--text-1)] t-all disabled:opacity-60"
+        />
+      </div>
     </div>
   );
 }

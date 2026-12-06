@@ -9,6 +9,7 @@ interface AuthState {
   loading: boolean;                                   // true until the initial me() resolves
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  enterDemo: () => Promise<void>;                     // sign in to the read-only demo library
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -60,6 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyUser(await api.register(email, password));
   }, [applyUser]);
 
+  const enterDemo = useCallback(async () => {
+    applyUser(await api.demo());
+  }, [applyUser]);
+
   // A 401 from any data request means the session expired (or was revoked via
   // "sign out everywhere"): clear local state so the login gate takes over.
   useEffect(() => {
@@ -77,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyUser]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, register, enterDemo, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

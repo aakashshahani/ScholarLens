@@ -7,6 +7,7 @@ import { LeftRail } from "@/components/left-rail";
 import { CommandPalette } from "@/components/command-palette";
 import { AuthGate } from "@/components/auth-gate";
 import Landing from "@/components/landing";
+import { DemoBanner } from "@/components/demo";
 
 function FullScreenLoader() {
   return (
@@ -83,8 +84,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <LeftRail />
       <CommandPalette />
+      <DemoBanner />
       <main className="pl-[60px] min-h-screen">
-        <div className="max-w-[1180px] mx-auto px-8 py-8">{children}</div>
+        <div className="max-w-[1180px] mx-auto px-4 sm:px-8 py-6 sm:py-8">{children}</div>
       </main>
     </>
   );

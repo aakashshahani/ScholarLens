@@ -307,6 +307,8 @@ export interface AuthUser {
   free_action_limit: number;
   free_sonnet_used: number;
   free_sonnet_limit: number;
+  // The shared read-only demo library (see POST /api/auth/demo).
+  is_demo?: boolean;
 }
 
 export interface AllowedModel {
@@ -468,6 +470,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
+    if (res.session_token) saveToken(res.session_token);
+    return res;
+  },
+
+  demoAvailable: () => apiFetch<{ available: boolean }>("/api/auth/demo"),
+
+  demo: async () => {
+    const res = await apiFetch<AuthUser & { session_token?: string }>("/api/auth/demo", { method: "POST" });
     if (res.session_token) saveToken(res.session_token);
     return res;
   },

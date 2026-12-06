@@ -20,6 +20,7 @@
  * red contradiction, teal hypothesis, purple --gen for the system's own voice.
  */
 
+import { DemoButton } from "@/components/demo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LogoBadge } from "@/components/logo";
 import { CHAPTERS, CHAMBER, type Chapter } from "@/components/landing-data";
@@ -277,6 +278,10 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
           <span className="font-display text-[17px]">ScholarLens</span>
         </div>
         <div className="flex items-center gap-2">
+          <DemoButton
+            label="Try the demo"
+            className="hidden sm:inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] disabled:opacity-60"
+          />
           <button onClick={go} className="hidden sm:block text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)]">
             Sign in
           </button>
@@ -315,6 +320,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
                 <button onClick={go} className="inline-flex items-center gap-2 text-[14.5px] font-medium text-white bg-[#6a5cea] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90 hover:glow-gen">
                   Enter ScholarLens <ArrowRight size={15} />
                 </button>
+                <DemoButton className="inline-flex items-center gap-2 text-[14.5px] text-[var(--text-1)] border border-[var(--line-3)] bg-[var(--surface-2)] px-5 py-3 rounded-[var(--r-md)] t-all hover:border-[rgba(255,255,255,0.22)] hover:bg-[var(--surface-3)] disabled:opacity-60" />
                 <a href="#chapters" className="inline-flex items-center gap-2 text-[14.5px] text-[var(--text-1)] border border-[var(--line-3)] bg-[var(--surface-2)] px-5 py-3 rounded-[var(--r-md)] t-all hover:border-[rgba(255,255,255,0.22)] hover:bg-[var(--surface-3)]">
                   See how it reads
                 </a>
@@ -406,6 +412,10 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
               <button onClick={go} className="inline-flex items-center gap-2 text-[14.5px] font-medium text-white bg-[#6a5cea] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90 hover:glow-gen">
                 Enter ScholarLens <ArrowRight size={15} />
               </button>
+              <DemoButton
+                label="Or look around a demo library first"
+                className="inline-flex items-center gap-2 text-[13.5px] text-[var(--text-2)] hover:text-[var(--text-1)] t-all disabled:opacity-60"
+              />
               <span className="text-[12.5px] text-[var(--text-muted)]">Free to start · no credit card needed</span>
             </div>
           </div>
