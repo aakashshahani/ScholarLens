@@ -1,12 +1,29 @@
 # ScholarLens
 
-![Python](https://img.shields.io/badge/Python-3.12-blue) ![Next.js](https://img.shields.io/badge/Next.js-16-black) ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688) ![License](https://img.shields.io/badge/License-MIT-green) [![Live Demo](https://img.shields.io/badge/Live%20Demo-scholarlens--research.vercel.app-6366f1)](https://scholarlens-research.vercel.app)
+[![CI](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml/badge.svg)](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml) ![Python](https://img.shields.io/badge/Python-3.12-blue) ![Next.js](https://img.shields.io/badge/Next.js-16-black) ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688) ![License](https://img.shields.io/badge/License-MIT-green) [![Live Demo](https://img.shields.io/badge/Live%20Demo-scholarlens--research.vercel.app-6366f1)](https://scholarlens-research.vercel.app)
 
 > **[Live demo →](https://scholarlens-research.vercel.app)**
 
 Most tools that let you "chat with your PDFs" treat the **paper** as the unit of analysis. ScholarLens treats the **claim**. Every paper is decomposed into discrete, falsifiable claims, embedded, compared across papers, and judged by an LLM that classifies whether two claims contradict, support, or nuance each other. The result is a persistent, claim-level knowledge graph that compounds as your library grows: extracted once, reasoned over indefinitely.
 
 Built because I was spending weeks manually cross-referencing papers for my own lab research and got tired of it.
+
+## In plain English
+
+When researchers read a field, the hard part isn't summarising each paper, it's noticing that paper A says a method works and paper B, run under slightly different conditions, says it doesn't. That usually takes weeks of careful reading.
+
+ScholarLens does that reading for you. Give it a set of papers and it pulls out the specific, testable statements each one makes ("method X improved accuracy by 4 points on task Y"), finds statements from different papers that are about the same thing, and has a language model decide whether they agree, disagree, or only agree under certain conditions. The result is a map of where a field is in tension, with every edge traceable to the sentences behind it, plus research questions that come straight out of those disagreements.
+
+## At a glance
+
+| | |
+|---|---|
+| **What it does** | Splits papers into claims, finds the claims that disagree, explains why, and proposes hypotheses grounded in those conflicts |
+| **How well** | Contradiction judge: macro-F1 **0.788** (kappa 0.683) on a hand-labelled gold set; search: nDCG@5 **0.98** with a reranker |
+| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a two-stage filter avoids over 90% of the pairwise LLM calls |
+| **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
+| **How it's checked** | 76 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
 
@@ -289,13 +306,50 @@ The frontend mirrors this with localStorage caching (24-hour TTL, version-based 
 
 ScholarLens is multi-user: every account has its own private library, and the backend is hardened against the common web-app attack classes.
 
-**Authentication.** Pluggable via `AUTH_PROVIDER`. The default is **email + password**: passwords hashed with **bcrypt** (never plaintext); on login the server issues an opaque 256-bit session token in an **httpOnly + Secure + SameSite** cookie, httpOnly so JavaScript can't read it (defangs token theft via XSS), Secure so it's only sent over HTTPS, SameSite configurable via env var (`none` in production for cross-origin Vercel→Render requests). Sessions live server-side in a `sessions` table and rotate on each login. Where browsers block third-party cookies (a Vercel frontend talking to a Render API), the same token is also kept client-side and sent as an `Authorization: Bearer` header; logout revokes the server session either way, and an expired session drops the UI back to the sign-in screen. Setting `AUTH_PROVIDER=clerk` instead verifies a **Clerk** session JWT (RS256 via the JWKS endpoint, issuer-checked) and resolves it to the internal user, linking by clerk-id first, then **verified** email, so an existing library is preserved across the switch and an unverified address can never inherit another user's data. Either way a single FastAPI dependency (`get_current_user`) gates every protected endpoint, and the internal `user_id` stays the durable key for all data, so the provider can change without re-keying anything.
+**Authentication.** Pluggable via `AUTH_PROVIDER`. The default is **email + password**: passwords hashed with **bcrypt** (never plaintext); on login the server issues an opaque 256-bit session token in an **httpOnly + Secure + SameSite** cookie, httpOnly so JavaScript can't read it (defangs token theft via XSS), Secure so it's only sent over HTTPS, SameSite configurable via env var (`none` in production for cross-origin Vercel→Render requests). Sessions live server-side in a `sessions` table, stored as a SHA-256 digest of the token rather than the token itself (a leaked copy of the table can't be replayed as a cookie), and rotate on each login. Where browsers block third-party cookies (a Vercel frontend talking to a Render API), the same token is also kept client-side and sent as an `Authorization: Bearer` header; logout revokes the server session either way, and an expired session drops the UI back to the sign-in screen. Setting `AUTH_PROVIDER=clerk` instead verifies a **Clerk** session JWT (RS256 via the JWKS endpoint, issuer-checked) and resolves it to the internal user, linking by clerk-id first, then **verified** email, so an existing library is preserved across the switch and an unverified address can never inherit another user's data. Either way a single FastAPI dependency (`get_current_user`) gates every protected endpoint, and the internal `user_id` stays the durable key for all data, so the provider can change without re-keying anything.
 
 **Per-user data isolation.** Every paper carries a `user_id`; claims and relationships inherit ownership through their paper. Direct-object endpoints (`GET`/`DELETE /api/papers/{id}`) verify ownership and return `404` (not `403`) for another user's resource, so the API never reveals that an id exists. Aggregate features, search, contradictions, hypotheses, graph, insights, monitor, are scoped to the caller's paper IDs, closing the IDOR (insecure direct object reference) bug class.
 
 **BYOK (bring-your-own-key).** Each user can store their own Anthropic key, encrypted at rest with **Fernet** (the encryption key lives in the environment, never the database). That user's LLM calls then run on their key; users without one fall back to the server key. The plaintext key is never returned to the client (settings shows a boolean + mask) and is validated without spending tokens via `models.list()`.
 
 **Abuse protection.** Expensive endpoints carry **rate limits** (`slowapi`, keyed per account when signed in and per IP otherwise), uploads, contradiction/hypothesis generation, search, monitor, and login (brute-force defense), plus a global backstop. Uploads are validated by **magic bytes** (`%PDF-`), size-capped via a bounded read, and written under a generated UUID filename so a hostile client filename can't escape the upload directory (**path-traversal** defense); the file is deleted once its text is extracted. Paper import downloads are **SSRF**-guarded: every hostname must resolve only to public addresses, each redirect hop is re-validated, and the body is streamed under the same size cap. Monitor digests can only be emailed to the account's own addresses. Admin endpoints are gated behind an environment token and fail closed when unset. All DB queries are parameterized (no SQL injection); rendered text relies on React's default escaping, and the few hand-built HTML strings (analysis markdown, the printable hypothesis report) escape every model-generated value first (no XSS); the localStorage cache is namespaced per user and cleared on logout. Row Level Security is enabled on every table so Supabase's public PostgREST API exposes nothing.
+
+---
+
+### 12. Read-only demo library
+
+`POST /api/auth/demo` signs a visitor into a shared demo account with a short session of their own, so someone can look around a fully analysed library without creating an account. The account is read-only by construction rather than by convention: the auth dependency refuses any write or token-spending request from it (search, the read-only graph and the insight feed are the exceptions), graph compute is ignored, its rate limits key on each visitor's IP instead of the shared account, and its password is random and never stored anywhere. `python -m jobs.seed_demo` builds the library from nine open-access papers that disagree with each other (whether language models can correct their own reasoning, and when chain-of-thought helps). Until that account exists, `GET /api/auth/demo` reports no demo and the frontend hides the button.
+
+---
+
+## Testing
+
+`tests/` has 76 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+
+- **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private, and `/api/health` leaks nothing about other libraries.
+- **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
+- **Hostile input:** renamed non-PDFs, wrong extensions, oversized uploads, traversal filenames, and PDF links that resolve to private, loopback, link-local or IPv6 loopback addresses.
+- **Pipeline:** a real PDF (generated with PyMuPDF) goes through upload, analysis, claim extraction and a contradiction scan; a rescan makes no new judge or extraction calls; reading every results page makes no LLM call at all; deleting a paper removes its claims, relationships and vectors.
+- **Demo:** visitors can read and search but get a 403 for every write or paid action.
+
+```bash
+docker run -d -p 55432:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=scholarlens_test pgvector/pgvector:pg16
+pytest tests -q
+```
+
+CI runs the same suite against a pgvector service container, plus ruff, pip-audit, and eslint, `tsc` and a production build for the frontend.
+
+---
+
+## Things that went wrong
+
+- **The extraction "upgrade" made the judge worse first.** Extracting claims from the paper's source text instead of from its summaries was obviously the right call, and macro-F1 dropped from 0.690 to 0.648. The new claims were more precise but denser, which blurred the line between a contradiction and a nuance. It took two prompt iterations (a decision tree and boundary-case few-shot examples) to get to 0.788.
+- **The better embedding model separated classes worse.** BGE-base looked like an upgrade over MiniLM until I measured it: it compressed every similarity upward, and the gap between related and unrelated claim pairs fell from +0.274 to +0.141. MiniLM stayed until the move to Voyage.
+- **Out of memory on a 512 MB host.** Local sentence-transformers held about 400 MB of torch, and the in-process monitor competed with requests for the rest. Embeddings moved to an API, the monitor moved to its own cron worker, and the in-memory caches got hard caps.
+- **UUIDs leaking into prose.** The hypothesis model echoed the conflict IDs it was given into its rationale. It now sees short labels (`[CONFLICT_1]`) that are mapped back after parsing, and any label it invents is dropped.
+- **One-line PDFs made giant chunks.** The chunker checked its size limit once per extracted line, so a PDF that extracted a page as a single line became one chunk thirteen times the target size. The test suite caught it; long lines are now fed in pieces.
+- **Session tokens sat in the database in plaintext.** Anyone able to read the sessions table could have signed in as every logged-in user. Found in an audit, fixed by storing only a SHA-256 digest; old rows were deleted, which signed everyone out once.
+- **Stale dependencies.** The first dependency audit in CI found published advisories in Next.js, Starlette, PyJWT (which verifies Clerk sessions here) and python-multipart (which parses every upload). All are patched and the audit now runs on every push.
 
 ---
 
@@ -389,6 +443,7 @@ scholarlens/
   jobs/
     run_monitor.py          Standalone monitor worker (Render Cron Job, off the web process)
     link_account.py         One-shot helper to link a pre-Clerk account without losing papers
+    seed_demo.py            Builds the read-only demo library from nine open-access papers
   utils/
     pdf_parser.py           PyMuPDF extraction, dynamic column detection, section-aware chunking
     vector_store.py         pgvector wrapper, embed/search/rerank, HNSW index, cosine via <=>
@@ -400,6 +455,8 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
+  tests/                    76 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
       app/                  Next.js pages
@@ -422,6 +479,8 @@ All endpoints except `/api/health` and the `/api/auth/{register,login,logout}` r
 | GET | `/api/health` | System status; paper count and library fingerprint for the signed-in user |
 | POST | `/api/auth/register` | Create account, set session cookie |
 | POST | `/api/auth/login` | Authenticate, rotate + set session cookie |
+| GET | `/api/auth/demo` | Whether this server has a demo library |
+| POST | `/api/auth/demo` | Sign in to the read-only demo library (short session) |
 | POST | `/api/auth/logout` | Clear the current session |
 | POST | `/api/auth/logout-all` | Revoke every session for the user |
 | GET | `/api/auth/me` | Current authenticated user |
@@ -481,6 +540,8 @@ Core pipeline: 6-type parallel analysis, two-stage contradiction detection (macr
 Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly session cookies) or Clerk JWT verification with verified-email linking, per-user library scoping and IDOR-safe ownership checks, BYOK with Fernet key encryption, model selection with server-side ceiling, upload hardening (magic-byte check, size cap, path-traversal-safe UUID filenames), per-IP rate limiting, parameterized queries throughout.
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
+
+Quality: 76 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
