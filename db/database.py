@@ -7,6 +7,7 @@ rolls back on error and always hands the connection back. Connection string
 read from DATABASE_URL env var (set to Supabase URI in production).
 """
 
+import hashlib
 import json
 import re
 import threading
@@ -21,6 +22,14 @@ import psycopg2.pool
 from psycopg2.extras import RealDictCursor
 
 from config import settings
+
+def _token_digest(token: str) -> str:
+    """What the sessions table stores instead of the token itself. A copy of
+    the table (a leaked backup, a stray SELECT) then holds nothing that can be
+    replayed as a cookie. Tokens are 256 random bits, so a plain SHA-256 is
+    enough; slow password hashing exists for guessable secrets."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
 
 # ── Shared connection pool ────────────────────────────────────────────────────
 # ThreadedConnectionPool is safe for concurrent use across FastAPI's threadpool.
@@ -513,6 +522,11 @@ class Database:
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk "
                 "ON users(clerk_user_id) WHERE clerk_user_id IS NOT NULL"
             )
+            # Sessions used to be stored as the raw token; they are now stored as
+            # a SHA-256 digest (64 hex chars). Raw tokens are 43-char base64, so
+            # any such row is a pre-migration session: drop it, which signs those
+            # users out once instead of leaving replayable tokens in the table.
+            cur.execute("DELETE FROM sessions WHERE token !~ '^[0-9a-f]{64}$'")
             # Enable RLS on all tables so PostgREST has no public access.
             # The app connects as the postgres superuser via psycopg2, which bypasses
             # RLS entirely, so these statements have no effect on app behaviour.
@@ -1256,7 +1270,7 @@ class Database:
             cur.execute(
                 "INSERT INTO sessions (token, user_id, created_at, expires_at) "
                 "VALUES (%s, %s, %s, %s)",
-                (sess.token, sess.user_id, sess.created_at, sess.expires_at),
+                (_token_digest(sess.token), sess.user_id, sess.created_at, sess.expires_at),
             )
             return sess
 
@@ -1268,14 +1282,14 @@ class Database:
             cur.execute(
                 "SELECT s.expires_at AS session_expires_at, u.* "
                 "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = %s",
-                (token,),
+                (_token_digest(token),),
             )
             row = cur.fetchone()
             return (row["session_expires_at"], self._row_to_user(row)) if row else None
 
     def delete_session(self, token: str) -> None:
         with self._cursor() as cur:
-            cur.execute("DELETE FROM sessions WHERE token = %s", (token,))
+            cur.execute("DELETE FROM sessions WHERE token = %s", (_token_digest(token),))
 
     def delete_sessions_for_user(self, user_id: str) -> None:
         with self._cursor() as cur:
