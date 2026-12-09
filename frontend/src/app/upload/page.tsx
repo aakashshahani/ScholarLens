@@ -94,10 +94,12 @@ export default function UploadPage() {
       }
       try {
         const st = await api.paperStatus(paperId);
-        if (st.complete) stopPoll(paperId);
+        if (st.complete || st.failed) stopPoll(paperId);
         patchItem(key, st.complete
           ? { status: "complete", analysisTypes: st.analysis_types }
-          : { analysisTypes: st.analysis_types });
+          : st.failed
+            ? { status: "error", message: st.error || "Analysis failed.", analysisTypes: st.analysis_types }
+            : { analysisTypes: st.analysis_types });
       } catch { /* network blip — keep polling */ }
     }, 3000);
   };

@@ -389,10 +389,34 @@ def _analyze_paper_bg(paper_id: str, api_key: str | None = None, model: str | No
     provided, else the server key; `model` is the resolved, tier-capped model.
     force=True regenerates every analysis (and re-embeds if the paper has no
     vectors) — what the Re-analyze button promises."""
+    _analysis_failed.pop(paper_id, None)
     try:
-        agent.analyze_paper(paper_id, api_key=api_key, model=model, force=force)
+        results = agent.analyze_paper(paper_id, api_key=api_key, model=model, force=force)
+        errors = [r for r in results if r.get("status") == "error"]
+        if not results:
+            _record_analysis_failure(paper_id, "This paper has no extractable text to analyse.")
+        elif errors:
+            _record_analysis_failure(paper_id, f"{len(errors)} of {len(results)} analyses failed. "
+                                               "Try Re-analyze.")
     except Exception as e:
         print(f"Background analysis failed for {paper_id}: {e}")
+        _record_analysis_failure(paper_id, "Analysis failed. Try Re-analyze.")
+    finally:
+        # New analyses (or none) change what the insight feed and Ask see.
+        _invalidate_library_caches()
+
+
+# paper_id -> why its last background analysis did not finish, so the status
+# endpoint can say "failed" instead of leaving the UI polling until it times out.
+# In memory and bounded: after a restart the UI falls back to its timeout.
+_analysis_failed: dict[str, str] = {}
+_ANALYSIS_FAILED_MAX = 1000
+
+
+def _record_analysis_failure(paper_id: str, message: str) -> None:
+    if len(_analysis_failed) >= _ANALYSIS_FAILED_MAX:
+        _analysis_failed.pop(next(iter(_analysis_failed)), None)
+    _analysis_failed[paper_id] = message
 
 
 # ── Auth & Settings (BYOK) ───────────────────────────────────
@@ -848,13 +872,17 @@ def paper_status(paper_id: str, user: User = Depends(authlib.get_current_user)):
     analyses = db.get_analyses_for_paper(paper_id)
     analysis_types = [a.analysis_type for a in analyses]
     all_types = {"summary", "methods", "findings", "limitations", "key_claims", "research_gaps"}
+    complete = all_types.issubset(set(analysis_types))
+    error = None if complete else _analysis_failed.get(paper_id)
     return {
         "id": paper_id,
         "title": paper.title,
         "analysis_count": len(analyses),
         "analysis_types": analysis_types,
-        "complete": all_types.issubset(set(analysis_types)),
+        "complete": complete,
         "missing": list(all_types - set(analysis_types)),
+        "failed": error is not None,
+        "error": error,
     }
 
 

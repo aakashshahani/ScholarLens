@@ -201,3 +201,23 @@ def test_a_running_job_is_reused_only_for_the_same_request(alice, two_papers, mo
     assert again.json()["job_id"] == first.json()["job_id"]
     different = alice.post("/api/contradictions", json={"max_pairs": 20})
     assert different.status_code == 409
+
+
+def test_a_failed_analysis_is_reported_instead_of_polling_forever(alice, monkeypatch):
+    import api
+
+    def boom(*a, **k):
+        raise RuntimeError("model overloaded")
+    monkeypatch.setattr(api.agent, "analyze_paper", boom)
+    api._insight_cache["stale"] = "insights from before this paper"
+    paper = _upload(alice, "A paper whose analysis fails", "Some body text about graphs.")
+    status = alice.get(f"/api/papers/{paper['id']}/status").json()
+    assert status["complete"] is False and status["failed"] is True
+    assert "overloaded" not in status["error"]          # no raw exception text
+    assert "stale" not in api._insight_cache             # the insight feed is rebuilt
+
+
+def test_a_successful_analysis_is_not_failed(alice):
+    paper = _upload(alice, "A paper that analyses fine", "Graph neural networks on molecules.")
+    status = _wait_analyzed(alice, paper["id"])
+    assert status["failed"] is False and status["error"] is None

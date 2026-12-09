@@ -51,6 +51,9 @@ export default function AddPapersPage() {
           if (st.complete) {
             stopPoll(); setUploadDone(true); setUploading(false);
             setUploadStatus((s) => [...s, "All analyses complete"]);
+          } else if (st.failed) {
+            stopPoll(); setUploading(false);
+            setUploadStatus((s) => [...s, `Error — ${st.error || "analysis failed"}`]);
           }
         } catch { /* network blip — keep polling */ }
       }, 3000);

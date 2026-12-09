@@ -240,6 +240,10 @@ export default function PaperDetailPage() {
           setReanalyzeDone(true);
           // Reset done badge after 3s
           setTimeout(() => setReanalyzeDone(false), 3000);
+        } else if (status.failed) {
+          clearInterval(pollRef.current!);
+          setReanalyzeError(status.error || "Analysis failed.");
+          setReanalyzing(false);
         }
       } catch {
         // Network blip — keep polling

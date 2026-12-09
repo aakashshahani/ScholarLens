@@ -226,6 +226,8 @@ export interface PaperStatus {
   analysis_types: string[];
   complete: boolean;
   missing: string[];
+  failed?: boolean;       // the last background analysis did not finish
+  error?: string | null;  // why, in words for the user
 }
 
 export interface GraphNode {
