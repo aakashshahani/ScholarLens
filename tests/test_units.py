@@ -87,6 +87,23 @@ def test_llm_json_survives_wrapping(raw):
     assert parse_llm_json(raw) == {"a": 1}
 
 
+@pytest.mark.parametrize("raw", [
+    '[{"text":"A long claim","section":"results","confidence":"high"},{"text":"C","section":"me',
+    '```json\n[{"text":"A long claim","section":"results","confidence":"high"},{"text":"C}x',
+])
+def test_llm_json_keeps_the_complete_items_of_a_truncated_list(raw):
+    assert parse_llm_json(raw) == [{"text": "A long claim", "section": "results", "confidence": "high"}]
+
+
+def test_llm_json_clean_lists_and_garbage_are_unchanged():
+    assert parse_llm_json('[{"a": 1}, {"a": 2}]') == [{"a": 1}, {"a": 2}]
+    assert parse_llm_json('```json\n[{"a": 1}]\n```') == [{"a": 1}]
+    assert parse_llm_json('[Note] {"a": 1}') == {"a": 1}
+    for bad in ("no json here", '[{"text": "cut off before any object closed'):
+        with pytest.raises(ValueError):
+            parse_llm_json(bad)
+
+
 # Relevance tiers
 
 @pytest.mark.parametrize("distance,tier", [(0.1, "highly_relevant"), (0.4, "related"), (0.9, "tangential")])
