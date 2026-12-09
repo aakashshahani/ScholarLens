@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -36,8 +39,15 @@ jobs:
         run: ruff check .
       - name: tests
         run: pytest tests -q -W ignore::DeprecationWarning
+      # The four ignored IDs are httpx2 2.3.0 (3849, 3848, 3846) and httpcore2
+      # 2.3.0 (3844). They reach the resolver only through FastAPI extras this
+      # project doesn't install; the app uses httpx 0.28 / httpcore 1.0. Still
+      # reported without the ignores on 2026-12-09. Review by 2027-03-01.
       - name: known vulnerabilities in pinned dependencies
-        run: pip-audit -r requirements.txt --ignore-vuln PYSEC-2026-3849 --ignore-vuln PYSEC-2026-3848 --ignore-vuln PYSEC-2026-3846 --ignore-vuln PYSEC-2026-3844
+        run: >-
+          pip-audit -r requirements.txt
+          --ignore-vuln PYSEC-2026-3849 --ignore-vuln PYSEC-2026-3848
+          --ignore-vuln PYSEC-2026-3846 --ignore-vuln PYSEC-2026-3844
 
   frontend:
     runs-on: ubuntu-latest
