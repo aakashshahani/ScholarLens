@@ -1394,15 +1394,20 @@ def _contradiction_bg(job_id: str, scope: list[str], similarity_threshold: float
             model=model,
         )
         _invalidate_library_caches()
-        try:
-            contradiction_agent.detect_clusters(
-                paper_ids=scope,
-                user_id=user_id,
-                api_key=api_key,
-                model=model,
-            )
-        except Exception as _ce:
-            print(f"[cluster detection] {_ce}")
+        # Saving clusters replaces all of the user's clusters, so only a scan of
+        # the whole library may refresh them; a 3-paper scan must not wipe the
+        # clusters of a 30-paper library.
+        whole_library = bool(user_id) and set(scope) >= set(db.list_paper_ids_for_user(user_id))
+        if whole_library:
+            try:
+                contradiction_agent.detect_clusters(
+                    paper_ids=scope,
+                    user_id=user_id,
+                    api_key=api_key,
+                    model=model,
+                )
+            except Exception as _ce:
+                print(f"[cluster detection] {_ce}")
         _finish_job(job_id, [
             {
                 "id": r.id,

@@ -221,3 +221,16 @@ def test_a_successful_analysis_is_not_failed(alice):
     paper = _upload(alice, "A paper that analyses fine", "Graph neural networks on molecules.")
     status = _wait_analyzed(alice, paper["id"])
     assert status["failed"] is False and status["error"] is None
+
+
+def test_a_scoped_scan_leaves_the_library_clusters_alone(alice, two_papers, monkeypatch):
+    import api
+    third = _upload(alice, "A third paper on graphs", "Graph neural networks on molecules.")
+    _wait_analyzed(alice, third["id"])
+    calls = []
+    monkeypatch.setattr(api.contradiction_agent, "detect_clusters", lambda **k: calls.append(k["paper_ids"]))
+    a, b = two_papers
+    _wait_job(alice, alice.post("/api/contradictions", json={"paper_ids": [a["id"], b["id"]]}).json()["job_id"])
+    assert calls == []                                     # clusters not replaced from 2 of 3 papers
+    _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
+    assert len(calls) == 1 and len(calls[0]) == 3          # a whole-library scan refreshes them
