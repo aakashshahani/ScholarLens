@@ -212,3 +212,21 @@ def test_canonical_relationship_keeps_neither_and_sorted_input():
     assert _rel("z", "a", "neither").canonical().stronger_evidence == "neither"
     already = _rel("a", "z", "paper_a")
     assert already.canonical() == already
+
+
+# Monitor cadence
+
+def _topic(cadence, last):
+    from types import SimpleNamespace
+    return SimpleNamespace(cadence=cadence, last_scanned_at=last.isoformat() if last else None)
+
+
+def test_weekly_topic_is_due_a_week_after_a_stamp_written_mid_run():
+    from datetime import UTC, datetime, timedelta
+
+    from jobs.run_monitor import _is_due
+    now = datetime.now(UTC)
+    assert _is_due(_topic("weekly", now - timedelta(days=7) + timedelta(minutes=3)))
+    assert not _is_due(_topic("weekly", now - timedelta(days=3)))
+    assert _is_due(_topic("weekly", None))
+    assert not _is_due(_topic("paused", None))

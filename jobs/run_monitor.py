@@ -35,10 +35,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agents.monitoring_agent import MonitoringAgent, MonitorTopic
 from db import Database
 
+_WEEKLY_SLACK = timedelta(hours=1)
+
 
 def _is_due(topic) -> bool:
     """Whether a topic should scan on this run, given its cadence.
-    paused -> never; weekly -> only if not scanned in the last 7 days; daily -> always."""
+    paused -> never; weekly -> only if not scanned in the last 7 days; daily -> always.
+    The stamp is written a few minutes into a run, so "7 days" allows an hour of
+    slack; otherwise next week's run at the same cron time sees 6d 23h 57m and
+    the topic slips to day 8."""
     cadence = getattr(topic, "cadence", "daily")
     if cadence == "paused":
         return False
@@ -47,7 +52,7 @@ def _is_due(topic) -> bool:
         if not last:
             return True
         try:
-            return datetime.fromisoformat(last) < datetime.now(UTC) - timedelta(days=7)
+            return datetime.fromisoformat(last) < datetime.now(UTC) - timedelta(days=7) + _WEEKLY_SLACK
         except ValueError:
             return True
     return True
