@@ -65,9 +65,11 @@ _source_locks: dict[str, threading.Lock] = {
     "openalex": threading.Lock(),
 }
 
-# In-memory search cache
-_cache: dict[str, list] = {}
+# In-memory search cache: (stored_at, results). Entries expire so the in-process
+# monitor, which re-runs the same topic queries, sees papers published since.
+_cache: dict[str, tuple[float, list]] = {}
 _cache_lock = threading.Lock()
+_CACHE_TTL_SECONDS = 30 * 60
 
 
 def _host_is_public(hostname: str) -> bool:
@@ -597,8 +599,9 @@ class PaperImporter:
 
         cache_key = f"{query}|{'_'.join(sorted(sources))}|{max_per_source}"
         with _cache_lock:
-            if cache_key in _cache:
-                return _cache[cache_key], []
+            hit = _cache.get(cache_key)
+            if hit and time.monotonic() - hit[0] < _CACHE_TTL_SECONDS:
+                return hit[1], []
 
         all_results: list[ImportResult] = []
         failed: list[str] = []
@@ -632,7 +635,7 @@ class PaperImporter:
                 # over the life of the process (one entry per unique query).
                 if len(_cache) >= 256:
                     _cache.clear()
-                _cache[cache_key] = deduped
+                _cache[cache_key] = (time.monotonic(), deduped)
         return deduped, failed
 
     def _fetch_by_doi(self, doi: str) -> ImportResult | None:

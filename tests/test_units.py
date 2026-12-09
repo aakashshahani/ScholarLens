@@ -230,3 +230,30 @@ def test_weekly_topic_is_due_a_week_after_a_stamp_written_mid_run():
     assert not _is_due(_topic("weekly", now - timedelta(days=3)))
     assert _is_due(_topic("weekly", None))
     assert not _is_due(_topic("paused", None))
+
+
+# Paper search cache
+
+def test_paper_search_cache_expires(monkeypatch):
+    from types import SimpleNamespace
+
+    from agents import paper_import
+
+    class Source:
+        calls = 0
+
+        def search(self, query, n):
+            Source.calls += 1
+            return [SimpleNamespace(title=f"Paper {Source.calls}")]
+
+    clock = [1000.0]
+    monkeypatch.setattr(paper_import.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(paper_import, "_cache", {})
+    importer = paper_import.PaperImporter()
+    importer.s2 = Source()
+    importer.search_with_status("cache ttl query", ["semantic_scholar"])
+    importer.search_with_status("cache ttl query", ["semantic_scholar"])
+    assert Source.calls == 1                       # served from the cache
+    clock[0] += paper_import._CACHE_TTL_SECONDS + 1
+    results, _ = importer.search_with_status("cache ttl query", ["semantic_scholar"])
+    assert Source.calls == 2 and results[0].title == "Paper 2"
