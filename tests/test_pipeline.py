@@ -157,3 +157,36 @@ def test_stronger_evidence_stays_on_the_right_claim_when_the_pair_is_reversed(al
     agent._judgment_cache.clear()
     assert agent.judge_pair(sorted_pair).stronger_evidence == "paper_b"
     assert llm.calls.get("judge", 0) == judged
+
+
+def test_orientation_migration_fixes_old_backwards_rows(alice, two_papers):
+    from conftest import scalar
+
+    import api
+    from db.migrations.fix_relationship_orientation import migrate
+    a, b = two_papers
+    _claim_pair(two_papers)  # claims "aaa" (paper A) and "zzz" (paper B)
+    # A row written before the fix: claims sorted, papers and verdict in judged order.
+    with api.db._cursor() as cur:
+        cur.execute("""INSERT INTO relationships (id, claim_lo, claim_hi, paper_a, paper_b, relationship,
+                       stronger_evidence, created_at)
+                       VALUES ('old', 'aaa', 'zzz', %s, %s, 'contradiction', 'paper_a', 'now')""",
+                    (b["id"], a["id"]))
+
+    with api.db._cursor() as cur:
+        dry = migrate(cur)
+    assert dry["misaligned"] == 1 and dry["updated"] == 0
+    assert scalar("SELECT paper_a FROM relationships WHERE id = 'old'") == b["id"]
+
+    with api.db._cursor() as cur:
+        done = migrate(cur, apply=True)
+    try:
+        assert done["updated"] == 1
+        rel = api.db.get_relationship("aaa", "zzz")
+        assert (rel.paper_a, rel.paper_b, rel.stronger_evidence) == (a["id"], b["id"], "paper_b")
+        assert scalar(f"SELECT paper_a FROM {done['backup']} WHERE id = 'old'") == b["id"]
+        with api.db._cursor() as cur:
+            assert migrate(cur)["misaligned"] == 0   # a second run finds nothing
+    finally:
+        with api.db._cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {done['backup']}")
