@@ -37,6 +37,7 @@ from config import settings
 from db import AnalysisResult, Chunk, Database, Paper
 from utils import VectorStore, chunk_text, extract_pdf
 from utils.llm_json import parse_llm_json
+from utils.pdf_parser import PDFRejected
 
 # ── Analysis type definitions ────────────────────────────────
 # Each entry defines one targeted analysis call.
@@ -218,12 +219,18 @@ class PDFAnalysisAgent:
         """
         file_path = Path(file_path)
         try:
-            extracted = extract_pdf(file_path)
+            extracted = extract_pdf(file_path, max_pages=settings.max_pdf_pages)
         finally:
             try:
                 file_path.unlink(missing_ok=True)
             except OSError:
                 pass
+        text_chars = len(extracted.full_text.strip())
+        if text_chars < settings.min_pdf_text_chars:
+            raise PDFRejected(422, "No extractable text in this PDF (is it a scanned image?). "
+                                   "Upload a PDF with a text layer.")
+        if text_chars > settings.max_pdf_text_chars:
+            raise PDFRejected(400, "This PDF has more text than one paper; split it and upload the parts.")
 
         meta = self._extract_metadata(extracted.full_text[:6000], api_key=api_key, model=model)
 

@@ -35,6 +35,7 @@ os.environ.update({
     "AUTH_PROVIDER": "password",
     "FREE_ACTION_LIMIT": "1000",
     "FREE_SONNET_LIMIT": "2",
+    "MIN_PDF_TEXT_CHARS": "20",  # the fake PDFs are a few lines long
     "RL_DEFAULT": "100000/hour",
     "RL_REGISTER": "100000/hour",
     "RL_LOGIN": "100000/minute",

@@ -187,7 +187,49 @@ def _find_column_split(spans: list[tuple[float, float]], page_width: float) -> f
     return (left_edge + right_edge) / 2 if left_edge < right_edge else g
 
 
-def extract_pdf(file_path: str | Path) -> ExtractedPaper:
+class PDFRejected(ValueError):
+    """The file can't or shouldn't be ingested (status code + message for the user)."""
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def _open_pdf(source):
+    import fitz  # PyMuPDF
+    try:
+        if isinstance(source, (bytes, bytearray)):
+            return fitz.open(stream=bytes(source), filetype="pdf")
+        return fitz.open(str(source))
+    except Exception as e:  # noqa: BLE001 — any parse failure means "not a usable PDF"
+        raise PDFRejected(400, "File is not a readable PDF.") from e
+
+
+def _check_page_count(doc, max_pages: int) -> None:
+    if doc.page_count > max_pages:
+        raise PDFRejected(400, f"This PDF has {doc.page_count} pages; the limit is {max_pages}.")
+
+
+def check_pdf_bytes(data: bytes, *, max_pages: int, max_chars: int, min_chars: int) -> None:
+    """Cheap gate before a PDF is metered, parsed for real and embedded: it must
+    open, stay under max_pages and max_chars of text, and have at least
+    min_chars of extractable text (a scanned image PDF has none). Raises PDFRejected."""
+    doc = _open_pdf(data)
+    try:
+        _check_page_count(doc, max_pages)
+        chars = 0
+        for page in doc:
+            chars += len(page.get_text().strip())
+            if chars > max_chars:
+                raise PDFRejected(400, "This PDF has more text than one paper; split it and upload the parts.")
+    finally:
+        doc.close()
+    if chars < min_chars:
+        raise PDFRejected(422, "No extractable text in this PDF (is it a scanned image?). "
+                               "Upload a PDF with a text layer.")
+
+
+def extract_pdf(file_path: str | Path, max_pages: int | None = None) -> ExtractedPaper:
     """
     Extract text from a PDF using PyMuPDF (fitz).
 
@@ -202,13 +244,39 @@ def extract_pdf(file_path: str | Path) -> ExtractedPaper:
     not a heuristic on word counts — it works correctly on narrow margins,
     wide figures, and mixed-layout pages.
     """
-    import fitz  # PyMuPDF
-
     file_path = Path(file_path)
     if not file_path.exists():
         raise FileNotFoundError(f"PDF not found: {file_path}")
 
-    doc = fitz.open(str(file_path))
+    doc = _open_pdf(file_path)
+    try:
+        if max_pages is not None:
+            _check_page_count(doc, max_pages)
+        metadata, pages = _extract_pages(doc)
+    finally:
+        doc.close()
+
+    full_text = "\n\n".join(p.text for p in pages if p.text)
+
+    # OCR fallback: if the PDF produced near-empty text (scanned/image-based),
+    # try pytesseract. This requires pdf2image and pytesseract to be installed
+    # (pip install pdf2image pytesseract). Silently skips if unavailable.
+    meaningful_chars = sum(len(p.text) for p in pages if p.text)
+    total_pages = len(pages)
+    if total_pages > 0 and meaningful_chars < total_pages * 80:
+        pages = _ocr_fallback(file_path, pages, metadata)
+        full_text = "\n\n".join(p.text for p in pages if p.text)
+
+    return ExtractedPaper(
+        pages=pages,
+        full_text=full_text,
+        page_count=len(pages),
+        metadata=metadata,
+    )
+
+
+def _extract_pages(doc) -> tuple[dict, list[ExtractedPage]]:
+    """Metadata and per-page text in reading order from an open PyMuPDF document."""
     metadata = {
         "title":   doc.metadata.get("title", ""),
         "author":  doc.metadata.get("author", ""),
@@ -241,25 +309,7 @@ def extract_pdf(file_path: str | Path) -> ExtractedPaper:
         page_text = "\n".join(b[4].strip() for b in ordered)
         pages.append(ExtractedPage(page_number=page_num + 1, text=_clean(page_text)))
 
-    doc.close()
-
-    full_text = "\n\n".join(p.text for p in pages if p.text)
-
-    # OCR fallback: if the PDF produced near-empty text (scanned/image-based),
-    # try pytesseract. This requires pdf2image and pytesseract to be installed
-    # (pip install pdf2image pytesseract). Silently skips if unavailable.
-    meaningful_chars = sum(len(p.text) for p in pages if p.text)
-    total_pages = len(pages)
-    if total_pages > 0 and meaningful_chars < total_pages * 80:
-        pages = _ocr_fallback(file_path, pages, metadata)
-        full_text = "\n\n".join(p.text for p in pages if p.text)
-
-    return ExtractedPaper(
-        pages=pages,
-        full_text=full_text,
-        page_count=len(pages),
-        metadata=metadata,
-    )
+    return metadata, pages
 
 
 def _ocr_fallback(

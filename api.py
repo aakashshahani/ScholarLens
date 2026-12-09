@@ -58,6 +58,7 @@ from config import UPLOAD_DIR, settings
 from db import Database, Paper
 from db.database import User
 from utils.evidence_strength import evidence_gap, score_claim
+from utils.pdf_parser import PDFRejected, check_pdf_bytes
 
 # ── App Setup ────────────────────────────────────────────────
 
@@ -917,6 +918,13 @@ async def _read_pdf_upload(file: UploadFile) -> bytes:
     # Validate it is actually a PDF, not arbitrary bytes renamed .pdf.
     if b"%PDF-" not in bytes(buf[:1024]):
         raise _UploadRejected(400, "File is not a valid PDF.")
+    # Pages, text size and "has any text at all", before the upload is metered.
+    try:
+        await run_in_threadpool(check_pdf_bytes, bytes(buf), max_pages=settings.max_pdf_pages,
+                                max_chars=settings.max_pdf_text_chars,
+                                min_chars=settings.min_pdf_text_chars)
+    except PDFRejected as e:
+        raise _UploadRejected(e.status_code, e.message) from None
     return bytes(buf)
 
 
@@ -938,8 +946,11 @@ def _ingest_upload(content: bytes, client_filename: str | None, user: User,
 
     save_path.write_bytes(content)
     # Ingested already owned by the caller (and the file removed afterwards).
-    paper = agent.ingest_pdf(save_path, filename=display_name, api_key=api_key,
-                             model=model, user_id=user.id)
+    try:
+        paper = agent.ingest_pdf(save_path, filename=display_name, api_key=api_key,
+                                 model=model, user_id=user.id)
+    except PDFRejected as e:
+        raise _UploadRejected(e.status_code, e.message) from None
 
     # Dedup is per-user: a paper already in THIS user's library is a duplicate;
     # the same paper in another user's library is not (each owner keeps a copy).
@@ -1670,8 +1681,11 @@ def import_add(
         )
 
     # Ingest into library (removes the downloaded file when done)
-    paper = agent.ingest_pdf(pdf_path, filename=pdf_path.name, api_key=user_key,
-                             model=model, user_id=user.id)
+    try:
+        paper = agent.ingest_pdf(pdf_path, filename=pdf_path.name, api_key=user_key,
+                                 model=model, user_id=user.id)
+    except PDFRejected as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message) from None
 
     # Update metadata from the source (better than what PDF extraction finds),
     # and stamp ownership in the same write.

@@ -128,6 +128,13 @@ class Settings:
     # Upload hard cap, enforced by a bounded read before validation runs.
     max_upload_bytes: int = field(default_factory=lambda: _env_int("MAX_UPLOAD_MB", 25) * 1024 * 1024)
 
+    # PDF content caps, checked before an upload is metered or embedded: a
+    # 25 MB file can still hold thousands of pages, and a scanned PDF has no
+    # text to analyse at all.
+    max_pdf_pages: int = field(default_factory=lambda: _env_int("MAX_PDF_PAGES", 300))
+    max_pdf_text_chars: int = field(default_factory=lambda: _env_int("MAX_PDF_TEXT_CHARS", 1_500_000))
+    min_pdf_text_chars: int = field(default_factory=lambda: _env_int("MIN_PDF_TEXT_CHARS", 200))
+
     # Free-text input ceiling (defense against oversized prompt payloads).
     max_query_len: int = 2000
 

@@ -82,3 +82,41 @@ def test_security_headers_are_set(client):
     h = client.get("/health").headers
     assert h["x-content-type-options"] == "nosniff"
     assert h["x-frame-options"] == "DENY"
+
+
+def _blank_pdf(pages: int) -> bytes:
+    import fitz
+    doc = fitz.open()
+    for _ in range(pages):
+        doc.new_page()
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_a_pdf_with_no_text_is_rejected_before_it_is_metered(alice, llm):
+    r = alice.post("/api/papers/upload", files={"file": ("scan.pdf", _blank_pdf(2), "application/pdf")})
+    assert r.status_code == 422 and "text" in r.json()["detail"]
+    assert llm.total_calls() == 0 and alice.get("/api/papers").json() == []
+
+
+def test_a_pdf_over_the_page_cap_is_rejected():
+    from config import settings
+    from utils.pdf_parser import PDFRejected, check_pdf_bytes
+    with pytest.raises(PDFRejected) as e:
+        check_pdf_bytes(_blank_pdf(settings.max_pdf_pages + 1), max_pages=settings.max_pdf_pages,
+                        max_chars=settings.max_pdf_text_chars, min_chars=0)
+    assert e.value.status_code == 400 and "pages" in e.value.message
+
+
+def test_page_cap_applies_to_uploads(alice, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, "max_pdf_pages", 3)
+    r = alice.post("/api/papers/upload", files={"file": ("long.pdf", _blank_pdf(4), "application/pdf")})
+    assert r.status_code == 400 and "pages" in r.json()["detail"]
+
+
+def test_an_unreadable_pdf_is_a_400_not_a_500(alice):
+    junk = b"%PDF-1.7\n" + b"not really a pdf " * 50
+    r = alice.post("/api/papers/upload", files={"file": ("junk.pdf", junk, "application/pdf")})
+    assert r.status_code == 400
