@@ -84,7 +84,7 @@ def run(db: Database | None = None, monitor: MonitoringAgent | None = None) -> i
             _results, email_sent, email_error, failed = monitor.run_scan_persisted(
                 topics=topics,
                 user_id=user.id,
-                recipient=user.digest_email or None,
+                recipient=user.digest_recipient,
                 max_per_source=max_per_source,
                 relevance_threshold=relevance_min,
             )
@@ -93,7 +93,7 @@ def run(db: Database | None = None, monitor: MonitoringAgent | None = None) -> i
             if email_error:
                 print(f"[monitor-worker]   email: {email_error}")
             elif email_sent:
-                print(f"[monitor-worker]   digest emailed to {user.digest_email}")
+                print(f"[monitor-worker]   digest emailed to {user.digest_recipient}")
             if failed:
                 print(f"[monitor-worker]   sources unavailable: {', '.join(failed)}")
             scanned += 1

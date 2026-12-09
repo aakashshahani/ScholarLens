@@ -129,3 +129,41 @@ def test_bearer_requests_skip_the_origin_check(client):
     r = client.post("/api/insights", json={},
                     headers={"Authorization": f"Bearer {token}", "Origin": "https://evil.example"})
     assert r.status_code == 200
+
+
+# Digest recipient
+
+def test_the_digest_email_can_only_be_the_account_email(alice):
+    assert alice.put("/api/settings", json={"digest_email": "someone.else@example.com"}).status_code == 400
+    assert alice.put("/api/settings", json={"digest_email": "Alice@Example.com"}).status_code == 200
+    assert alice.put("/api/settings", json={"digest_email": ""}).status_code == 200
+
+
+def test_a_stored_third_party_digest_email_still_mails_the_account(alice, monkeypatch):
+    """Rows saved before the restriction may hold another address: the test
+    digest goes to the account email regardless."""
+    sent = {}
+    alice.post("/api/monitor/topics", json={"name": "Graphs", "keywords": ["graph"], "sources": ["arxiv"]})
+    with api.db._cursor() as cur:
+        cur.execute("UPDATE users SET digest_email = 'victim@example.com' WHERE email = 'alice@example.com'")
+    monkeypatch.setattr(api.monitor, "run_full_scan",
+                        lambda **k: (sent.update(k), ([], True, None, []))[1])
+    r = alice.post("/api/monitor/test-digest")
+    assert r.status_code == 200, r.text
+    assert sent["recipient"] == "alice@example.com"
+
+
+def test_the_scheduled_digest_goes_to_the_account_email():
+    from types import SimpleNamespace
+
+    from db.database import User
+    from jobs.run_monitor import run
+    user = User(id="u1", email="me@example.com", password_hash="x", digest_email="victim@example.com")
+    topic = SimpleNamespace(id="t1", name="Graphs", keywords=["graph"], sources=["arxiv"], is_active=True,
+                            cadence="daily", last_scanned_at=None)
+    sent = {}
+    db = SimpleNamespace(list_users_with_active_topics=lambda: [user], list_monitor_topics=lambda uid: [topic],
+                         update_topic_scanned_at=lambda tid: None)
+    monitor = SimpleNamespace(run_scan_persisted=lambda **k: (sent.update(k), ([], True, None, []))[1])
+    assert run(db=db, monitor=monitor) == 1
+    assert sent["recipient"] == "me@example.com"

@@ -242,6 +242,14 @@ class User:
     def new_id() -> str:
         return str(uuid.uuid4())
 
+    @property
+    def digest_recipient(self) -> str | None:
+        """Where the digest goes: the account email, when digests are on.
+        digest_email is only the on switch for now. Digests are sent from the
+        server's mail account, so an address nobody confirmed (a third party's)
+        must never receive them; a confirmation flow would lift this."""
+        return self.email if self.digest_email else None
+
 
 @dataclass
 class HypothesisRun:

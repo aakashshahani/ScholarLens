@@ -302,7 +302,8 @@ export default function SettingsPage() {
         <SectionLabel>Daily digest email</SectionLabel>
         <p className="text-[13px] text-[var(--text-2)] mb-3 leading-[1.5]">
           Get a daily email when the research monitor finds new relevant papers.
-          Leave blank to disable. The scheduler runs every day at 09:00 UTC.
+          Digests go to your account email: enter it to turn them on, leave blank to turn them off.
+          The scheduler runs every day at 09:00 UTC.
         </p>
         <div className="flex gap-2">
           <div className="relative flex-1">

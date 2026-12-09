@@ -704,7 +704,11 @@ def update_settings(req: SettingsUpdateRequest, user: User = Depends(authlib.get
     if req.library_name is not None:
         updates["library_name"] = req.library_name.strip() or "My Library"
     if req.digest_email is not None:
-        updates["digest_email"] = req.digest_email.strip() or None
+        digest = req.digest_email.strip()
+        if digest and digest.lower() != user.email.lower():
+            raise HTTPException(status_code=400,
+                                detail="Digests can only go to your account email for now.")
+        updates["digest_email"] = digest or None
     if req.api_key is not None:
         key = req.api_key.strip()
         updates["api_key_encrypted"] = authlib.encrypt_api_key(key) if key else None
@@ -1832,10 +1836,9 @@ def monitor_scan(request: Request, req: MonitorRequest,
     # the caller's own addresses — never an arbitrary recipient.
     recipient = (req.email or "").strip() or None
     if recipient:
-        own = {user.email.lower(), (user.digest_email or "").lower()} - {""}
-        if recipient.lower() not in own:
+        if recipient.lower() != user.email.lower():
             raise HTTPException(status_code=400,
-                                detail="Digests can only be sent to your account or digest email.")
+                                detail="Digests can only be sent to your account email.")
 
     topics = [
         MonitorTopic(
@@ -2034,8 +2037,8 @@ def scan_authors(request: Request, background_tasks: BackgroundTasks,
 def test_digest(request: Request, user: User = Depends(authlib.get_current_user)):
     """
     Immediately trigger the scheduled digest for the current user.
-    Sends to the user's configured digest_email. Returns 400 if no
-    digest email is set or no active topics exist.
+    Sends to the account email when digests are on (digest_email set).
+    Returns 400 if digests are off or no active topics exist.
     Used to verify Gmail SMTP is working without waiting for 9am UTC.
     """
     if not user.digest_email:
@@ -2057,7 +2060,7 @@ def test_digest(request: Request, user: User = Depends(authlib.get_current_user)
     try:
         results, email_sent, email_error, sources_failed = monitor.run_full_scan(
             topics=monitor_topics,
-            recipient=user.digest_email,
+            recipient=user.digest_recipient,
             user_id=user.id,
             api_key=authlib.resolve_user_api_key(user),
             model=_resolve_model_and_meter(user),
