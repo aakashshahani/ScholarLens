@@ -1,6 +1,6 @@
 # ScholarLens
 
-[![CI](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml/badge.svg)](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml) ![Python](https://img.shields.io/badge/Python-3.12-blue) ![Next.js](https://img.shields.io/badge/Next.js-16-black) ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688) ![License](https://img.shields.io/badge/License-MIT-green) [![Live Demo](https://img.shields.io/badge/Live%20Demo-scholarlens--research.vercel.app-6366f1)](https://scholarlens-research.vercel.app)
+[![CI](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml/badge.svg)](https://github.com/aakashshahani/ScholarLens/actions/workflows/ci.yml) ![Python](https://img.shields.io/badge/Python-3.12-blue) ![Next.js](https://img.shields.io/badge/Next.js-16-black) ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688) ![License](https://img.shields.io/badge/License-MIT-green) [![Live Demo](https://img.shields.io/badge/Live%20Demo-scholarlens--research.vercel.app-6366f1)](https://scholarlens-research.vercel.app)
 
 > **[Live demo →](https://scholarlens-research.vercel.app)**
 
@@ -19,8 +19,8 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | | |
 |---|---|
 | **What it does** | Splits papers into claims, finds the claims that disagree, explains why, and proposes hypotheses grounded in those conflicts |
-| **How well** | Contradiction judge: macro-F1 **0.788** (kappa 0.683) on a hand-labelled gold set; search: nDCG@5 **0.98** with a reranker |
-| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a two-stage filter avoids over 90% of the pairwise LLM calls |
+| **How well** | Contradiction judge: macro-F1 **0.788** (kappa 0.683) on the 30 hand-labelled pairs the prompt was tuned on; search: nDCG@5 **0.98** with a reranker |
+| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it) |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
 | **How it's checked** | 83 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
@@ -35,11 +35,11 @@ Every claim ScholarLens makes about itself is measured. Two subsystems are each 
 
 | Subsystem | Metric | Result |
 |-----------|--------|--------|
-| Contradiction judge (LLM) | macro-F1 / Cohen's kappa | **0.788 / 0.683** on a 42-pair gold set across 3 domains, over 4 prompt iterations |
+| Contradiction judge (LLM) | macro-F1 / Cohen's kappa | **0.788 / 0.683** on the 30-pair negotiation set, the set the prompt was tuned on over 4 iterations, so this is in-sample. 12 cross-domain pairs were added since and aren't scored yet |
 | Search reranker | nDCG@5 / MRR | **0.959 to 0.982 / 0.980 to 1.000** on a 25-query graded set with deliberate hard negatives |
-| Two-stage pipeline | LLM calls avoided | ~4,500 pairwise comparisons cut to a small fraction via a BM25 + dense pre-filter |
+| Two-stage pipeline | LLM calls avoided | 10 papers of 10 claims each have ~4,500 cross-paper claim pairs; a BM25 + dense pre-filter and a 50-pair cap per scan send only a small fraction to the LLM (an estimate from that arithmetic, not a measurement) |
 | Parallel analysis | wall-clock speedup | ~5x faster at identical API cost (6 concurrent analyses per paper) |
-| Embedding choice | decided by measurement | MiniLM kept over BGE on class separation (+0.274 vs +0.141), then migrated to Voyage AI to remove ~400MB of torch RAM and stop OOM crashes on a 512MB host |
+| Embedding choice | decided by measurement | MiniLM kept over BGE on class separation (+0.274 vs +0.141, measured during development with the old local models), then migrated to Voyage AI to remove ~400MB of torch RAM and stop OOM crashes on a 512MB host |
 
 Two subsystems, two independent gold sets, so a metric never borrows credibility from the other.
 
@@ -48,7 +48,7 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 ## Features
 
 - **Parallel paper analysis**: Six structured analyses per paper (summary, methods, findings, limitations, key claims, research gaps) run concurrently via `ThreadPoolExecutor`, ~5× faster than sequential
-- **Two-stage contradiction detection**: BM25 + dense hybrid retrieval pre-filters candidate claim pairs; LLM judge classifies surviving pairs (macro-F1 **0.788**, kappa **0.683**; gold set now 42 pairs across 3 domains with a train/test split)
+- **Two-stage contradiction detection**: BM25 + dense hybrid retrieval pre-filters candidate claim pairs; LLM judge classifies surviving pairs (macro-F1 **0.788**, kappa **0.683** on the 30 negotiation pairs the prompt was tuned on; gold set now 42 pairs across 3 domains with a train/test split, the 12 new pairs not yet scored)
 - **Evidence-strength scoring**: each claim is scored on the empirical cues it states (study design, sample size, effect size, p-value, hedging) to compute which side of a contradiction is better supported, a transparent second opinion alongside the LLM's verdict
 - **Conflict-grounded hypothesis generation**: Hypotheses cite specific contradiction IDs from the database; novelty scored via cosine distance against the library (no LLM self-assessment)
 - **Interactive knowledge graph**: Custom JS force simulation (no D3), paper-colored nodes, degree-scaled, hover tooltips, zero LLM calls on re-render
@@ -127,7 +127,7 @@ Papers are ingested via **PyMuPDF** (`fitz`) with column-aware extraction. The e
 - Hyphenation repair across line breaks, plus a missing space restored after sentence punctuation (`results.The` becomes `results. The`); deliberately no camelCase or letter/digit splitting, which would corrupt names like `ResNet50`, `GPT4o` and `F1`
 - Section detection via regex patterns matching standard academic headings (Abstract, Introduction, Methods, Results, Discussion, Conclusion, References), applied only to heading-like lines (short, with any words after the keyword title-cased) so a body sentence such as "Results show that..." never switches sections
 - **References and appendix sections are excluded** from indexing and search, they add citation noise and dilute retrieval quality without carrying claims
-- Overlap-preserving chunking at ~500 tokens with 50-token overlap, flushing on section boundaries so chunks don't span major structural divides
+- Overlap-preserving chunking at ~500 tokens with a 50-word overlap, flushing on section boundaries so chunks don't span major structural divides
 
 Each chunk is stored in Postgres with its paper ID, section label, page number, and token count. Chunks are embedded and stored in pgvector for semantic retrieval.
 
@@ -149,6 +149,8 @@ When a paper is uploaded, six structured analyses are produced concurrently via 
 | `research_gaps` | Open questions and directions explicitly or implicitly identified |
 
 Running these concurrently gives approximately 5× faster wall-clock time at identical API cost compared to sequential execution. Results are persisted to Postgres immediately, if a run fails mid-way, completed analyses survive.
+
+The analyses and claim extraction read the first 32,000 characters of a paper (the model is told the text was cut). Everything after that is still chunked, embedded and searchable, but claims from it aren't extracted, so a long paper's later sections don't take part in contradiction detection.
 
 Analysis content is stripped of LLM scaffolding artifacts (markdown headers, bold markers, uppercase label lines) before being returned to the frontend, so the UI renders clean prose rather than raw prompt structure.
 
@@ -211,11 +213,11 @@ For each pair the model also produces:
 
 The contradiction engine has a formal eval harness that runs independently of the production database.
 
-**Gold set:** 42 hand-labeled claim pairs across three domains, the original 30 from the negotiation-AI literature plus 12 cross-domain pairs (information-retrieval and LLM-reasoning). The negotiation set is balanced across all four classes and deliberately oversamples nuance (the hardest class); the cross-domain pairs exist to test generalization beyond the domain the prompt was tuned on. A deterministic hash-based train/test split lets you tune prompts on `train` and report on a held-out `test` split, and `run_eval.py` takes `--split` and `--domain` flags, printing per-domain macro-F1 so generalization is visible rather than hidden in one pooled number.
+**Gold set:** 42 hand-labeled claim pairs across three domains, the original 30 from the negotiation-AI literature plus 12 cross-domain pairs (information-retrieval and LLM-reasoning). The negotiation set covers all four classes (6 contradiction, 9 support, 9 nuance, 6 unrelated), so nuance, the hardest class, gets more pairs; the cross-domain pairs exist to test generalization beyond the domain the prompt was tuned on. A deterministic hash-based train/test split lets you tune prompts on `train` and report on a held-out `test` split, and `run_eval.py` takes `--split` and `--domain` flags, printing per-domain macro-F1 so generalization is visible rather than hidden in one pooled number.
 
 **Harnesses:**
 - `eval/run_eval.py` scores **Stage 2** (the LLM judge) by feeding gold pairs straight to `judge_pair(pair, use_cache=False)`, bypassing both the in-memory cache and the DB read/write path. Eval runs never contaminate production data and always hit the LLM fresh.
-- `eval/stage1_separation.py` scores **Stage 1 retrieval separation** independently. This split exists because the Stage 2 harness feeds gold pairs directly to the judge, so any retrieval-threshold sweep measured against Stage 2 macro-F1 would produce a flat line, retrieval has to be measured on its own.
+- `eval/stage1_separation.py` scores **Stage 1 retrieval separation** independently. This split exists because the Stage 2 harness feeds gold pairs directly to the judge, so any retrieval-threshold sweep measured against Stage 2 macro-F1 would produce a flat line, retrieval has to be measured on its own. It is historical: it imports `sentence-transformers` from the MiniLM days, which `requirements.txt` no longer installs.
 - `eval/rerank_eval.py` scores the **search reranker** (nDCG/MRR over a separate graded gold set), see the Semantic search section.
 
 **Metrics:** 4-way macro-F1 (treats all classes equally regardless of frequency), Cohen's kappa (agreement corrected for chance), and binary tension F1 collapsing {contradiction, nuance} vs. {support, unrelated}. The table below was measured on the negotiation-AI set (the cross-domain pairs were added afterward to test generalization, not to move these numbers).
@@ -360,7 +362,7 @@ CI runs the same suite against a pgvector service container, plus ruff, pip-audi
 | LLM | Claude (Anthropic API) | Tool use support, strong structured extraction, cost-effective; BYOK for per-user keys |
 | Backend | FastAPI | Async, typed, automatic OpenAPI docs at `/api/docs` |
 | Frontend | Next.js 16 + TypeScript + Tailwind v4 | App Router, server components, Turbopack |
-| Embeddings | Voyage AI voyage-3.5-lite (1024 dims) | API-based, eliminates ~400MB torch RAM overhead on Render free tier, higher retrieval quality than MiniLM or BGE on narrow-domain text |
+| Embeddings | Voyage AI voyage-3.5-lite (1024 dims) | API-based, eliminates ~400MB torch RAM overhead on Render free tier |
 | Reranker | Voyage rerank-2.5-lite | Cross-encoder second stage on search; API-based so it adds no local model weight |
 | Vector index | pgvector HNSW (`vector_cosine_ops`) | Sub-linear nearest-neighbour lookups; falls back to exact scan on older pgvector |
 | Lexical retrieval | rank-bm25 | Hybrid Stage-1 pass alongside dense retrieval; recovers vocabulary-distant claim pairs |
@@ -377,7 +379,7 @@ CI runs the same suite against a pgvector service container, plus ruff, pip-audi
 
 ## Quick start
 
-You'll need Python 3.12+, Node.js 18+, an Anthropic API key, and a Supabase project (free tier).
+You'll need Python 3.12+, Node.js 20.9+ (Next.js 16's minimum), an Anthropic API key, a Voyage AI key, and a Supabase project (free tier) or any Postgres with the pgvector extension.
 
 ### Backend
 
@@ -389,7 +391,7 @@ python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
-# Create .env:
+cp .env.example .env              # then fill in the values below
 # ANTHROPIC_API_KEY=sk-ant-xxxxx
 # DATABASE_URL=postgresql://postgres:[password]@[host]:5432/postgres
 # FERNET_KEY=<generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())">
@@ -400,7 +402,7 @@ pip install -r requirements.txt
 # GMAIL_USER=...                 (optional, for email digests)
 # GMAIL_APP_PASSWORD=...         (optional, Gmail app password)
 # AUTH_PROVIDER=password         (optional, "password" default, or "clerk")
-# CLERK_ISSUER=...               (only if AUTH_PROVIDER=clerk, see docs/CLERK_SETUP.md)
+# CLERK_ISSUER=...               (only if AUTH_PROVIDER=clerk, backend only, see clerk_auth.py)
 # CLERK_JWKS_URL=...             (only if AUTH_PROVIDER=clerk)
 # ENABLE_INPROCESS_MONITOR=true  (optional, false to use the standalone cron worker)
 
@@ -415,6 +417,7 @@ API docs at `http://localhost:8000/api/docs`.
 
 ```bash
 cd frontend
+echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local
 npm install
 npm run dev
 ```
@@ -509,7 +512,7 @@ All endpoints except `/api/health` and the `/api/auth/{register,login,logout}` r
 | GET | `/api/hypotheses` | Return most recent cached hypotheses, zero LLM calls |
 | POST | `/api/hypotheses` | Generate conflict-grounded hypotheses |
 | GET | `/api/hypotheses/runs` | List past generation runs (and `/runs/{id}` for one) |
-| GET/POST | `/api/hypotheses/feedback` | Read / persist 👍👎 votes per hypothesis |
+| GET / POST | `/api/hypotheses/feedback` / `/api/hypotheses/{hyp_id}/feedback` | Read / persist 👍👎 votes per hypothesis |
 | GET | `/api/hypotheses/export` | Export hypotheses (markdown / json) |
 | POST | `/api/graph` | Build claim knowledge graph (`compute=false` read-only by default) |
 | GET/POST | `/api/graph/clusters` | List or detect debate clusters |
@@ -535,7 +538,7 @@ Full interactive docs at `/api/docs`.
 
 **Done**
 
-Core pipeline: 6-type parallel analysis, two-stage contradiction detection (macro-F1 0.788, kappa 0.683 on the negotiation-AI set; gold set expanded to 42 pairs across 3 domains with a train/test split), computed evidence-strength scoring, evidence-grounded claim extraction, BM25+dense hybrid retrieval, hypothesis generation with batch novelty scoring and persisted feedback, research monitor (keyword topics + citation alerts + author-follow, per-topic cadence) with Gmail digest, unified search-and-answer with HNSW-indexed retrieval + cross-encoder reranking and on-demand synthesis, insight feed as a pure DB read, read-only knowledge graph with debate clusters and gated compute path, Semantic Scholar + OpenAlex + arXiv import with dedup.
+Core pipeline: 6-type parallel analysis, two-stage contradiction detection (macro-F1 0.788, kappa 0.683 on the 30-pair negotiation-AI set the prompt was tuned on; gold set expanded to 42 pairs across 3 domains with a train/test split), computed evidence-strength scoring, evidence-grounded claim extraction, BM25+dense hybrid retrieval, hypothesis generation with batch novelty scoring and persisted feedback, research monitor (keyword topics + citation alerts + author-follow, per-topic cadence) with Gmail digest, unified search-and-answer with HNSW-indexed retrieval + cross-encoder reranking and on-demand synthesis, insight feed as a pure DB read, read-only knowledge graph with debate clusters and gated compute path, Semantic Scholar + OpenAlex + arXiv import with dedup.
 
 Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly session cookies) or Clerk JWT verification with verified-email linking, per-user library scoping and IDOR-safe ownership checks, BYOK with Fernet key encryption, model selection with server-side ceiling, upload hardening (magic-byte check, size cap, path-traversal-safe UUID filenames), per-IP rate limiting, parameterized queries throughout.
 
