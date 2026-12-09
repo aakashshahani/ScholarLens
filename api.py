@@ -1198,6 +1198,27 @@ def _fail_job(job_id: str, error: str):
     _settle_job(job_id, "error", error=error)
 
 
+# Messages the agents raise on purpose for the user; anything else is internal
+# (SQL, provider responses, file paths) and is logged, not returned by polling.
+_PUBLIC_JOB_ERRORS = {
+    "Search is temporarily unavailable. Please try again.",
+    "Could not generate an answer right now. Please try again.",
+}
+_KEY_ERRORS = {"AuthenticationError", "PermissionDeniedError"}
+
+
+def _fail_job_from(job_id: str, exc: Exception):
+    """Fail a background job with a message that is safe to show the user."""
+    message = str(exc)
+    if message not in _PUBLIC_JOB_ERRORS:
+        print(f"[job {job_id}] {type(exc).__name__}: {exc}")
+        if type(exc).__name__ in _KEY_ERRORS:
+            message = "The model provider rejected the API key. Check it in Settings."
+        else:
+            message = "Something went wrong while running this. Please try again."
+    _fail_job(job_id, message)
+
+
 def _job_fingerprint(*parts) -> str:
     """A stable hash of what a request asked for (body fields, resolved scope)."""
     blob = json.dumps(parts, sort_keys=True, default=str)
@@ -1240,7 +1261,7 @@ def _ask_bg(job_id: str, question: str, paper_id: str | None,
             _prune_ask_cache()
         _finish_job(job_id, {"answer": answer, "sources": sources, "cached": False})
     except Exception as e:
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/ask")
@@ -1439,7 +1460,7 @@ def _contradiction_bg(job_id: str, scope: list[str], similarity_threshold: float
             for r in results
         ])
     except Exception as e:
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/contradictions")
@@ -1545,7 +1566,7 @@ def _hypothesis_bg(job_id: str, research_question: str | None, scope: list[str],
             for h in hypotheses
         ])
     except Exception as e:
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/hypotheses")
@@ -1757,7 +1778,7 @@ def _monitor_scan_bg(job_id: str, topics: list, recipient: str | None,
             "sources_failed": sources_failed,
         })
     except Exception as e:
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/monitor/scan")
@@ -1935,7 +1956,7 @@ def _citations_bg(job_id: str, user_id: str):
         groups = monitor.scan_citations(user_id)
         _finish_job(job_id, {"groups": groups})
     except Exception as e:  # noqa: BLE001
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/monitor/citations")
@@ -1956,7 +1977,7 @@ def _author_scan_bg(job_id: str, user_id: str):
         groups = monitor.scan_authors(user_id)
         _finish_job(job_id, {"groups": groups})
     except Exception as e:  # noqa: BLE001
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.post("/api/monitor/author-scan")
@@ -2268,7 +2289,7 @@ def _cluster_bg(job_id: str, scope: list[str], api_key: str | None, model: str, 
             for c in clusters
         ])
     except Exception as e:
-        _fail_job(job_id, str(e))
+        _fail_job_from(job_id, e)
 
 
 @app.get("/api/graph/clusters")

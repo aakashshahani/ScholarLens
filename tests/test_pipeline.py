@@ -234,3 +234,15 @@ def test_a_scoped_scan_leaves_the_library_clusters_alone(alice, two_papers, monk
     assert calls == []                                     # clusters not replaced from 2 of 3 papers
     _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
     assert len(calls) == 1 and len(calls[0]) == 3          # a whole-library scan refreshes them
+
+
+def test_a_failed_job_does_not_return_the_raw_exception(alice, two_papers, monkeypatch):
+    import api
+
+    def leak(*a, **k):
+        raise RuntimeError("SELECT secret FROM users WHERE password_hash = 'x'")
+    monkeypatch.setattr(api.contradiction_agent, "run_contradiction_scan", leak)
+    job = _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
+    assert job["status"] == "error"
+    assert "SELECT" not in str(job) and "secret" not in str(job)
+    assert "try again" in job["error"].lower()
