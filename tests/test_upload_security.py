@@ -120,3 +120,34 @@ def test_an_unreadable_pdf_is_a_400_not_a_500(alice):
     junk = b"%PDF-1.7\n" + b"not really a pdf " * 50
     r = alice.post("/api/papers/upload", files={"file": ("junk.pdf", junk, "application/pdf")})
     assert r.status_code == 400
+
+
+def test_an_oversized_body_is_refused_before_it_is_read(alice):
+    r = alice.post("/api/papers/upload", content=b"x",
+                   headers={"Content-Length": str(2 * 1024**3), "Content-Type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 413
+    r = alice.post("/api/contradictions", content=b"{}",
+                   headers={"Content-Length": str(50 * 1024**2), "Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_body_limits_leave_room_for_full_size_uploads():
+    from config import settings
+    assert api._body_limit("/api/papers/upload") > settings.max_upload_bytes
+    assert api._body_limit("/api/papers/upload-batch") > api.MAX_BATCH_FILES * settings.max_upload_bytes
+
+
+def test_a_full_size_upload_is_not_refused_by_the_body_limit(alice, monkeypatch):
+    """A PDF right at the per-file cap, plus multipart framing, gets past the
+    body limit (and on to the normal checks)."""
+    from config import settings
+    monkeypatch.setattr(settings, "max_upload_bytes", 200_000)
+    pdf = make_pdf(None, "A full size paper", "Body text about graphs. " * 10)
+    pdf += b"%" + b"0" * (settings.max_upload_bytes - len(pdf) - 1)   # pad to exactly the cap
+    r = alice.post("/api/papers/upload", files={"file": ("full.pdf", pdf, "application/pdf")})
+    assert r.status_code == 200, r.text
+
+
+def test_scope_lists_are_bounded(alice):
+    r = alice.post("/api/contradictions", json={"paper_ids": [f"p{i}" for i in range(api.MAX_SCOPE_IDS + 1)]})
+    assert r.status_code == 422

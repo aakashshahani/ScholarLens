@@ -102,6 +102,48 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # preflight OPTIONS requests get CORS headers without being rate-limited.
 app.add_middleware(SlowAPIMiddleware)
 
+# Request body caps, checked on Content-Length before Starlette spools a
+# multipart body to disk. Uploads get their file cap (25 MB by default, 20 of
+# them for a batch) plus room for multipart framing; everything else is JSON.
+MAX_BATCH_FILES = 20
+_MULTIPART_OVERHEAD = 1024 * 1024
+_MAX_JSON_BODY = 5 * 1024 * 1024
+MAX_SCOPE_IDS = 1000
+
+
+def _body_limit(path: str) -> int:
+    if path == "/api/papers/upload":
+        return settings.max_upload_bytes + _MULTIPART_OVERHEAD
+    if path == "/api/papers/upload-batch":
+        return MAX_BATCH_FILES * settings.max_upload_bytes + _MULTIPART_OVERHEAD
+    return _MAX_JSON_BODY
+
+
+class _BodySizeLimit:
+    """413 for a declared Content-Length over the path's cap. Pure ASGI, added
+    inside CORS so the browser can read the 413."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            declared = dict(scope.get("headers") or []).get(b"content-length")
+            limit = _body_limit(scope.get("path", ""))
+            try:
+                too_big = declared is not None and int(declared) > limit
+            except ValueError:
+                too_big = True
+            if too_big:
+                response = JSONResponse(status_code=413, content={
+                    "detail": f"Request body too large (limit {limit // (1024 * 1024)} MB)."})
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(_BodySizeLimit)
+
 # Allowed origins: localhost for dev, plus the deployed frontend from env.
 # allow_credentials=True forbids the "*" wildcard, so origins stay explicit.
 # FRONTEND_ORIGIN may list several origins, comma-separated (e.g. production
@@ -280,14 +322,14 @@ class AskRequest(BaseModel):
 
 
 class ContradictionRequest(BaseModel):
-    paper_ids: list[str] | None = None
+    paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     similarity_threshold: float = Field(0.5, ge=0.0, le=1.0)
     max_pairs: int = Field(50, ge=1, le=120)
 
 
 class HypothesisRequest(BaseModel):
     research_question: str | None = Field(None, max_length=settings.max_query_len)
-    paper_ids: list[str] | None = None
+    paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     num_hypotheses: int = Field(5, ge=1, le=10)
     # Pass refresh=true to bypass the output cache and force regeneration.
     # Useful when you've added papers or run a new contradiction scan and
@@ -2045,7 +2087,7 @@ def test_digest(request: Request, user: User = Depends(authlib.get_current_user)
 # ── Knowledge Graph ──────────────────────────────────────────
 
 class GraphRequest(BaseModel):
-    paper_ids: list[str] | None = None
+    paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     similarity_threshold: float = Field(0.40, ge=0.0, le=1.0)
     max_pairs: int = Field(120, ge=1, le=500)
     compute: bool = False
@@ -2261,7 +2303,7 @@ def build_graph(request: Request, req: GraphRequest, user: User = Depends(authli
 # ── Clusters ──────────────────────────────────────────────────────────────────
 
 class ClusterRequest(BaseModel):
-    paper_ids: list[str] | None = None
+    paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
 
 
 def _cluster_bg(job_id: str, scope: list[str], api_key: str | None, model: str, user_id: str):
@@ -2338,7 +2380,7 @@ def detect_clusters(request: Request, req: ClusterRequest,
 # ── Insight Feed ─────────────────────────────────────────────
 
 class InsightRequest(BaseModel):
-    paper_ids: list[str] | None = None
+    paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     limit: int = Field(30, ge=1, le=200)
 
 
@@ -2532,8 +2574,8 @@ async def upload_papers_batch(
     for analysis. Returns a per-file result list with status and paper id."""
     if not files:
         raise HTTPException(status_code=400, detail="No files provided.")
-    if len(files) > 20:
-        raise HTTPException(status_code=400, detail="Maximum 20 files per batch.")
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(status_code=400, detail=f"Maximum {MAX_BATCH_FILES} files per batch.")
 
     results = []
     user_key = authlib.resolve_user_api_key(user)
