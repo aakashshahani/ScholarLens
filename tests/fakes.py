@@ -43,6 +43,9 @@ class FakeAnthropic:
     def __init__(self, *_args, **_kwargs):
         self.calls: dict[str, int] = {}
         self.messages = _Messages(self)
+        # What the fake judge says about which side is better supported:
+        # "neither", or "paper_a" / "paper_b" relative to the claims as prompted.
+        self.stronger_evidence = "neither"
 
     def total_calls(self) -> int:
         return sum(self.calls.values())
@@ -72,7 +75,7 @@ class FakeAnthropic:
             return "judge", json.dumps({
                 "relationship": "contradiction", "category": "findings",
                 "explanation": "The two claims report opposite effects.",
-                "stronger_evidence": "neither", "resolution": "Replicate with a shared benchmark.",
+                "stronger_evidence": self.stronger_evidence, "resolution": "Replicate with a shared benchmark.",
             })
         if "research analysis assistant" in system:
             return "analysis", "A short structured analysis of the paper."

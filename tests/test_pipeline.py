@@ -110,3 +110,50 @@ def test_deleting_a_paper_removes_its_claims_and_relationships(alice, two_papers
     assert scalar("SELECT count(*) FROM claims WHERE paper_id = %s", (a["id"],)) == 0
     assert scalar("SELECT count(*) FROM relationships WHERE paper_a = %s OR paper_b = %s", (a["id"], a["id"])) == 0
     assert scalar("SELECT count(*) FROM embeddings WHERE paper_id = %s", (a["id"],)) == 0
+
+
+def _claim_pair(two_papers):
+    """Claim "zzz" (paper B) prompted as claim A, claim "aaa" (paper A) as claim B:
+    the pair's order is the reverse of the stored claim_lo/claim_hi order."""
+    import api
+    from agents.contradiction_agent import Claim, ClaimPair
+    from db import StoredClaim
+    a, b = two_papers
+    api.db.insert_claims([
+        StoredClaim(id="aaa", paper_id=a["id"], text="Sparse attention helps.", section="results"),
+        StoredClaim(id="zzz", paper_id=b["id"], text="Sparse attention hurts.", section="results"),
+    ])
+    hi = Claim(id="zzz", paper_id=b["id"], paper_title=b["title"], text="Sparse attention hurts.",
+               section="results", confidence="high")
+    lo = Claim(id="aaa", paper_id=a["id"], paper_title=a["title"], text="Sparse attention helps.",
+               section="results", confidence="high")
+    return ClaimPair(claim_a=hi, claim_b=lo, similarity=0.9), ClaimPair(claim_a=lo, claim_b=hi, similarity=0.9)
+
+
+def test_stronger_evidence_stays_on_the_right_claim_when_the_pair_is_reversed(alice, two_papers, llm):
+    import api
+    a, b = two_papers
+    reversed_pair, sorted_pair = _claim_pair(two_papers)
+    agent = api.contradiction_agent
+    agent._judgment_cache.clear()
+    llm.stronger_evidence = "paper_a"   # the judge prefers claim "zzz" (paper B)
+
+    fresh = agent.judge_pair(reversed_pair)
+    assert fresh.claim_a.id == "zzz" and fresh.stronger_evidence == "paper_a"
+
+    stored = api.db.get_relationship("aaa", "zzz")
+    assert (stored.claim_lo, stored.paper_a, stored.paper_b) == ("aaa", a["id"], b["id"])
+    assert stored.stronger_evidence == "paper_b"
+
+    listed = alice.get("/api/contradictions").json()
+    rels = listed["results"] if isinstance(listed, dict) else listed
+    row = next(r for r in rels if r["claim_b"]["text"] == "Sparse attention hurts.")
+    assert row["claim_b"]["paper_id"] == b["id"] and row["stronger_evidence"] == "paper_b"
+
+    # Read back from the DB in either orientation: still claim "zzz", no new LLM call.
+    judged = llm.calls.get("judge", 0)
+    agent._judgment_cache.clear()
+    assert agent.judge_pair(reversed_pair).stronger_evidence == "paper_a"
+    agent._judgment_cache.clear()
+    assert agent.judge_pair(sorted_pair).stronger_evidence == "paper_b"
+    assert llm.calls.get("judge", 0) == judged

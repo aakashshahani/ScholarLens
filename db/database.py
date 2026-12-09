@@ -13,7 +13,7 @@ import re
 import threading
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 import psycopg2
@@ -201,6 +201,24 @@ class StoredRelationship:
     @staticmethod
     def new_id() -> str:
         return str(uuid.uuid4())
+
+    def canonical(self) -> "StoredRelationship":
+        """The same judgment with claim_lo < claim_hi. paper_a/paper_b and
+        stronger_evidence are swapped along with the claims, so paper_a is always
+        claim_lo's paper and "paper_a" in stronger_evidence always means claim_lo."""
+        if self.claim_lo <= self.claim_hi:
+            return self
+        return replace(
+            self,
+            claim_lo=self.claim_hi, claim_hi=self.claim_lo,
+            paper_a=self.paper_b, paper_b=self.paper_a,
+            stronger_evidence=flip_side(self.stronger_evidence),
+        )
+
+
+def flip_side(side: str | None) -> str | None:
+    """"paper_a" <-> "paper_b"; anything else ("neither", None) is unchanged."""
+    return {"paper_a": "paper_b", "paper_b": "paper_a"}.get(side, side)
 
 
 @dataclass
@@ -900,7 +918,7 @@ class Database:
     # ── Relationships cache ───────────────────────────────────────────────────
 
     def upsert_relationship(self, rel: "StoredRelationship"):
-        lo, hi = sorted([rel.claim_lo, rel.claim_hi])
+        rel = rel.canonical()
         with self._cursor() as cur:
             cur.execute(
                 """INSERT INTO relationships
@@ -908,12 +926,13 @@ class Database:
                     explanation, stronger_evidence, resolution, similarity, created_at)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT(claim_lo, claim_hi) DO UPDATE SET
+                     paper_a=EXCLUDED.paper_a, paper_b=EXCLUDED.paper_b,
                      relationship=EXCLUDED.relationship, category=EXCLUDED.category,
                      explanation=EXCLUDED.explanation,
                      stronger_evidence=EXCLUDED.stronger_evidence,
                      resolution=EXCLUDED.resolution, similarity=EXCLUDED.similarity,
                      created_at=EXCLUDED.created_at""",
-                (rel.id, lo, hi, rel.paper_a, rel.paper_b, rel.relationship, rel.category,
+                (rel.id, rel.claim_lo, rel.claim_hi, rel.paper_a, rel.paper_b, rel.relationship, rel.category,
                  rel.explanation, rel.stronger_evidence, rel.resolution, rel.similarity,
                  rel.created_at),
             )

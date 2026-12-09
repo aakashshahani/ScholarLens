@@ -42,6 +42,7 @@ from anthropic import Anthropic
 from agents.pdf_analyst import _sanitize_for_xml
 from config import settings
 from db import Database, StoredClaim, StoredRelationship
+from db.database import flip_side
 from utils import VectorStore
 from utils.bm25_index import BM25Index
 from utils.llm_json import parse_llm_json
@@ -440,6 +441,11 @@ class ContradictionAgent:
 
     @staticmethod
     def _result_from_stored(rel: StoredRelationship, pair: ClaimPair) -> ContradictionResult:
+        # Stored rows are canonical ("paper_a" means claim_lo); the result is
+        # oriented like the pair, so flip when pair.claim_a is claim_hi.
+        stronger = rel.stronger_evidence
+        if pair.claim_a.id != rel.claim_lo:
+            stronger = flip_side(stronger)
         return ContradictionResult(
             id=rel.id,
             claim_a=pair.claim_a,
@@ -447,7 +453,7 @@ class ContradictionAgent:
             relationship=rel.relationship,
             category=rel.category or "findings",
             explanation=rel.explanation or "",
-            stronger_evidence=rel.stronger_evidence or "neither",
+            stronger_evidence=stronger or "neither",
             resolution=rel.resolution or "",
             similarity=pair.similarity,
             retrieval_source=pair.retrieval_source,

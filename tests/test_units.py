@@ -138,3 +138,24 @@ def test_off_centre_two_column_pdf_reads_left_column_first(tmp_path):
     doc.save(str(path))
     text = extract_pdf(path).pages[0].text
     assert text.index("LEFT528-7") < text.index("RIGHT72-0")  # whole left column before the right
+
+
+# Relationship orientation
+
+def _rel(lo, hi, stronger):
+    from db import StoredRelationship
+    return StoredRelationship(id="r", claim_lo=lo, claim_hi=hi, paper_a="PA", paper_b="PB",
+                              relationship="contradiction", stronger_evidence=stronger)
+
+
+def test_canonical_relationship_swaps_papers_and_stronger_side_with_the_claims():
+    rel = _rel("z", "a", "paper_a").canonical()
+    assert (rel.claim_lo, rel.claim_hi) == ("a", "z")
+    assert (rel.paper_a, rel.paper_b) == ("PB", "PA")
+    assert rel.stronger_evidence == "paper_b"   # still names claim "z"'s paper
+
+
+def test_canonical_relationship_keeps_neither_and_sorted_input():
+    assert _rel("z", "a", "neither").canonical().stronger_evidence == "neither"
+    already = _rel("a", "z", "paper_a")
+    assert already.canonical() == already
