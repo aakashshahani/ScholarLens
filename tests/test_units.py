@@ -138,6 +138,42 @@ def test_a_full_width_title_does_not_break_detection():
     assert abs(_find_column_split(spans, 612.0) - 300.0) < 1.0
 
 
+def test_several_full_width_blocks_on_page_one_do_not_break_detection():
+    """Title, authors, abstract and a wide caption among 16 column blocks: these
+    used to count as straddlers (4/20 >= 10%) and the page read as one column."""
+    from utils.pdf_parser import _find_column_split
+    spans = [(72.0, 540.0)] * 4 + _two_columns(306.0, rows=8)
+    found = _find_column_split(spans, 612.0)
+    assert found is not None and 0.4 * 612 < found < 0.6 * 612
+
+
+def test_single_column_page_with_short_headings_is_not_split():
+    from utils.pdf_parser import _find_column_split
+    spans = [(72.0, 540.0)] * 20 + [(72.0, 200.0)] * 3 + [(250.0, 360.0)]
+    assert _find_column_split(spans, 612.0) is None
+
+
+def test_page_one_reads_title_and_abstract_then_left_then_right_column(tmp_path):
+    import fitz
+
+    from utils.pdf_parser import extract_pdf
+    doc = fitz.open()
+    page = doc.new_page()  # 612 x 792
+    wide = "full width line " * 6
+    for y, label in ((40, "TITLE"), (70, "AUTHORS"), (100, "ABSTRACT"), (130, "KEYWORDS")):
+        page.insert_textbox(fitz.Rect(72, y, 540, y + 25), f"{label} {wide}", fontsize=9)
+    for i in range(8):  # one block per paragraph, as in a real paper
+        y = 180 + i * 60
+        page.insert_textbox(fitz.Rect(54, y, 296, y + 50), f"LEFT{i} words in the left column " * 3, fontsize=8)
+        page.insert_textbox(fitz.Rect(316, y, 558, y + 50), f"RIGHT{i} words in the right column " * 3, fontsize=8)
+    path = tmp_path / "page1.pdf"
+    doc.save(str(path))
+    text = extract_pdf(path).pages[0].text
+    keys = ("TITLE", "AUTHORS", "ABSTRACT", "KEYWORDS", "LEFT0", "LEFT7", "RIGHT0", "RIGHT7")
+    order = [text.index(k) for k in keys]
+    assert order == sorted(order)
+
+
 def test_off_centre_two_column_pdf_reads_left_column_first(tmp_path):
     """Columns split at about a third of the page: the old fixed-centre split
     saw every block as left of centre and interleaved the two columns."""

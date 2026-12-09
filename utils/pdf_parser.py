@@ -109,6 +109,33 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+_FULL_WIDTH = 0.6
+
+
+def _is_full_width(x0: float, x1: float, page_width: float) -> bool:
+    return x1 - x0 >= _FULL_WIDTH * page_width
+
+
+def _two_column_order(blocks: list, split_x: float, page_width: float) -> list:
+    """Reading order for a two-column page: full-width blocks crossing the gutter
+    cut the page into bands; each band reads left column then right column, and
+    each full-width block comes between the bands above and below it."""
+    wide = sorted((b for b in blocks if _is_full_width(b[0], b[2], page_width) and b[0] < split_x < b[2]),
+                  key=lambda b: b[1])
+    wide_ids = {id(b) for b in wide}
+    bands: list[list] = [[] for _ in range(len(wide) + 1)]
+    for b in blocks:
+        if id(b) not in wide_ids:
+            bands[sum(1 for w in wide if w[1] <= b[1])].append(b)
+    ordered = []
+    for i, band in enumerate(bands):
+        ordered += sorted((b for b in band if b[0] < split_x), key=lambda b: b[1])
+        ordered += sorted((b for b in band if b[0] >= split_x), key=lambda b: b[1])
+        if i < len(wide):
+            ordered.append(wide[i])
+    return ordered
+
+
 def _find_column_split(spans: list[tuple[float, float]], page_width: float) -> float | None:
     """
     Given the horizontal extent (x0, x1) of every text block on a page, decide
@@ -125,9 +152,18 @@ def _find_column_split(spans: list[tuple[float, float]], page_width: float) -> f
     A fixed centre split misreads layouts whose columns aren't symmetric: with
     columns split at 40% of the width, every right-column block starts left of
     centre and the page reads as one column, interleaving the two.
+
+    Full-width blocks (at least 60% of the page wide: title, authors, abstract,
+    wide captions) sit above or below the columns, so they don't vote. Counting
+    them as straddlers made a normal page 1 (3-5 of them among 15-30 blocks)
+    read as one column. They must still be the minority of the page.
     """
     if not spans:
         return None
+    narrow = [(x0, x1) for x0, x1 in spans if not _is_full_width(x0, x1, page_width)]
+    if len(narrow) < 4 or len(narrow) < len(spans) / 2:
+        return None
+    spans = narrow
     total = len(spans)
     lo, hi = page_width * 0.30, page_width * 0.70
     candidates = {page_width / 2}
@@ -195,10 +231,9 @@ def extract_pdf(file_path: str | Path) -> ExtractedPaper:
         split_x     = _find_column_split([(b[0], b[2]) for b in text_blocks], page_width)
 
         if split_x is not None:
-            # Two-column: sort left blocks by y, then right blocks by y
-            left_blocks  = sorted([b for b in text_blocks if b[0] < split_x],  key=lambda b: b[1])
-            right_blocks = sorted([b for b in text_blocks if b[0] >= split_x], key=lambda b: b[1])
-            ordered = left_blocks + right_blocks
+            # Two-column: left blocks by y, then right blocks by y, banded
+            # around any full-width title/abstract/caption blocks.
+            ordered = _two_column_order(text_blocks, split_x, page_width)
         else:
             # Single column: sort by y-origin (top to bottom)
             ordered = sorted(text_blocks, key=lambda b: b[1])
