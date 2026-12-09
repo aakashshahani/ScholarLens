@@ -190,3 +190,14 @@ def test_orientation_migration_fixes_old_backwards_rows(alice, two_papers):
     finally:
         with api.db._cursor() as cur:
             cur.execute(f"DROP TABLE IF EXISTS {done['backup']}")
+
+
+def test_a_running_job_is_reused_only_for_the_same_request(alice, two_papers, monkeypatch):
+    import api
+    monkeypatch.setattr(api, "_contradiction_bg", lambda *a, **k: None)  # the job stays "running"
+    first = alice.post("/api/contradictions", json={"max_pairs": 10})
+    assert first.status_code == 200 and first.json()["status"] == "running"
+    again = alice.post("/api/contradictions", json={"max_pairs": 10})
+    assert again.json()["job_id"] == first.json()["job_id"]
+    different = alice.post("/api/contradictions", json={"max_pairs": 20})
+    assert different.status_code == 409
