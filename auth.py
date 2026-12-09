@@ -17,6 +17,7 @@ Design (see SECURITY notes):
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import bcrypt
 from cryptography.fernet import Fernet, InvalidToken
@@ -150,6 +151,30 @@ def session_token_from_request(request: Request) -> str | None:
     return None
 
 
+def _enforce_cookie_origin(request: Request) -> None:
+    """CSRF guard for the session cookie. A write (POST/PUT/PATCH/DELETE)
+    authenticated only by the cookie must come from an origin CORS allows; a
+    browser always sends Origin on such requests, so another site's form or
+    fetch is refused. A Bearer header can't be set cross-site without passing
+    CORS, so those requests skip the check, as do non-browser clients that send
+    neither Origin nor Referer."""
+    if request.method in _SAFE_METHODS:
+        return
+    if request.headers.get("Authorization", "").startswith("Bearer "):
+        return
+    if not request.cookies.get(settings.session_cookie_name):
+        return
+    origin = request.headers.get("origin")
+    if origin is None:
+        referer = request.headers.get("referer")
+        if not referer:
+            return
+        parts = urlsplit(referer)
+        origin = f"{parts.scheme}://{parts.netloc}"
+    if origin.rstrip("/") not in settings.allowed_origins:
+        raise HTTPException(status_code=403, detail="Cross-site request refused.")
+
+
 def get_current_user(request: Request) -> User:
     """Resolve the logged-in user from the session cookie or Authorization
     header, or raise 401.
@@ -170,6 +195,7 @@ def get_current_user(request: Request) -> User:
     token = session_token_from_request(request)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    _enforce_cookie_origin(request)
 
     found = _db.get_session_user(token)
     if not found:

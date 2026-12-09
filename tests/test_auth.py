@@ -98,3 +98,34 @@ def test_opus_is_never_run_on_the_server_key(alice):
     alice.put("/api/settings", json={"model": "claude-opus-4-8"})
     user = api.db.get_user_by_email("alice@example.com")
     assert auth.resolve_user_model(user) == api.settings.anthropic_model
+
+
+# CSRF: Origin check on cookie-authenticated writes
+
+def test_a_cookie_write_from_another_site_is_refused(alice):
+    assert alice.post("/api/insights", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert alice.post("/api/insights", json={},
+                      headers={"Referer": "https://evil.example/page"}).status_code == 403
+    assert alice.post("/api/insights", json={}, headers={"Origin": "null"}).status_code == 403
+
+
+def test_a_cookie_write_from_an_allowed_origin_or_no_browser_passes(alice):
+    assert alice.post("/api/insights", json={}, headers={"Origin": "http://localhost:3000"}).status_code == 200
+    assert alice.post("/api/insights", json={}).status_code == 200          # curl-style, no Origin
+    assert alice.get("/api/papers", headers={"Origin": "https://evil.example"}).status_code == 200  # reads
+
+
+def test_every_cors_origin_is_accepted_by_the_origin_check(alice, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, "frontend_origin", "https://app.example, https://preview.example/")
+    assert {"https://app.example", "https://preview.example"} <= set(settings.allowed_origins)
+    for origin in settings.allowed_origins:
+        assert alice.post("/api/insights", json={}, headers={"Origin": origin}).status_code == 200, origin
+
+
+def test_bearer_requests_skip_the_origin_check(client):
+    token = client.post("/api/auth/register", json={"email": "x@example.com", "password": PW}).json()["session_token"]
+    client.cookies.clear()
+    r = client.post("/api/insights", json={},
+                    headers={"Authorization": f"Bearer {token}", "Origin": "https://evil.example"})
+    assert r.status_code == 200

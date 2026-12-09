@@ -144,16 +144,10 @@ class _BodySizeLimit:
 
 app.add_middleware(_BodySizeLimit)
 
-# Allowed origins: localhost for dev, plus the deployed frontend from env.
-# allow_credentials=True forbids the "*" wildcard, so origins stay explicit.
-# FRONTEND_ORIGIN may list several origins, comma-separated (e.g. production
-# plus a preview deploy). Browsers send the Origin header without a trailing
-# slash, so one in the env value would silently fail every CORS check.
-_allowed_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
-for _origin in settings.frontend_origin.split(","):
-    _origin = _origin.strip().rstrip("/")
-    if _origin and _origin not in _allowed_origins:
-        _allowed_origins.append(_origin)
+# Allowed origins: localhost for dev, plus the deployed frontend(s) from
+# FRONTEND_ORIGIN (see settings.allowed_origins). allow_credentials=True forbids
+# the "*" wildcard, so origins stay explicit.
+_allowed_origins = settings.allowed_origins
 
 app.add_middleware(
     CORSMiddleware,

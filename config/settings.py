@@ -197,6 +197,20 @@ class Settings:
     rl_login: str = field(default_factory=lambda: _env_str("RL_LOGIN", "10/minute"))
     rl_register: str = field(default_factory=lambda: _env_str("RL_REGISTER", "5/hour"))
 
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Browser origins allowed to call the API with credentials: localhost
+        for dev plus every origin in FRONTEND_ORIGIN (comma-separated, e.g.
+        production plus a preview deploy). Browsers send Origin without a
+        trailing slash, so one in the env value is stripped. Used by CORS and
+        by the Origin check on cookie-authenticated writes, so they can't drift."""
+        origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+        for origin in self.frontend_origin.split(","):
+            origin = origin.strip().rstrip("/")
+            if origin and origin not in origins:
+                origins.append(origin)
+        return origins
+
     def validate(self) -> list[str]:
         errors = []
         if not self.anthropic_api_key:
