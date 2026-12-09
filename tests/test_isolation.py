@@ -68,3 +68,13 @@ def test_agents_refuse_an_empty_scope_instead_of_reading_every_library(alices_pa
     assert api.contradiction_agent.run_contradiction_scan(paper_ids=None) == []
     assert api.hypothesis_agent.generate(paper_ids=None, user_id=None) == []
     assert api.hypothesis_agent.generate(paper_ids=[], user_id=None) == []
+
+
+def test_an_empty_paper_scope_lists_no_relationships(bob, alices_paper):
+    import api
+    from db import StoredRelationship
+    api.db.upsert_relationship(StoredRelationship(
+        id="r1", claim_lo="c1", claim_hi="c2", paper_a=alices_paper["id"], paper_b=alices_paper["id"],
+        relationship="contradiction"))
+    assert api.db.list_relationships(paper_ids=[]) == []
+    assert api.db.list_relationships(paper_ids=[], strict=True) == []

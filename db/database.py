@@ -967,7 +967,12 @@ class Database:
         exclude_feedback: skip rows whose user_feedback is in this list.
             Pass ["disagree"] when building hypothesis context to exclude
             contradictions the user marked as mislabeled.
+
+        An empty paper_ids list is an empty scope and returns nothing; only
+        None means "every relationship" (never pass None for a user request).
         """
+        if paper_ids is not None and len(paper_ids) == 0:
+            return []
         with self._cursor() as cur:
             conditions: list[str] = []
             params: list = []
