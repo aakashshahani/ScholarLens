@@ -36,3 +36,7 @@ docs/STUDY_GUIDE.md
 # Test uploads
 tests/.uploads/
 .pytest_cache/
+
+# Tool caches and local agent settings
+.ruff_cache/
+.claude/

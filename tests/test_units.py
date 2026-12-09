@@ -257,3 +257,14 @@ def test_paper_search_cache_expires(monkeypatch):
     clock[0] += paper_import._CACHE_TTL_SECONDS + 1
     results, _ = importer.search_with_status("cache ttl query", ["semantic_scholar"])
     assert Source.calls == 2 and results[0].title == "Paper 2"
+
+
+# BibTeX export
+
+def test_bibtex_survives_blank_author_and_title():
+    from types import SimpleNamespace
+
+    import api
+    paper = SimpleNamespace(authors=["  "], year=2024, title="   ", doi=None, arxiv_id=None, abstract="",
+                            source="upload", filename="x.pdf", id="p1")
+    assert "@" in api._format_bibtex(paper)

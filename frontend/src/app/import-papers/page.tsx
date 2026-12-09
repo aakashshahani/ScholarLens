@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText, ImportResult } from "@/lib/api";
+import { safeHref } from "@/lib/html";
 import { PageHeader, Card, Spinner, EmptyState, SectionLabel } from "@/components/ui";
 import { Search, Plus, ExternalLink, CheckCircle2, Download } from "lucide-react";
 
@@ -205,7 +206,7 @@ export default function ImportPage() {
                       <span className="text-[12px] text-[var(--text-4)]">No PDF</span>
                     )}
                     <a
-                      href={r.url} target="_blank" rel="noopener noreferrer"
+                      href={safeHref(r.url)} target="_blank" rel="noopener noreferrer"
                       className="flex items-center gap-1 text-[12px] text-[var(--gen)] hover:underline"
                     >
                       View <ExternalLink size={11} />

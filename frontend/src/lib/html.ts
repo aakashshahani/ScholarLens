@@ -12,3 +12,12 @@ export function escapeHtml(s: string | null | undefined): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+/**
+ * A link target from an outside source (paper search results, monitor
+ * alerts), or undefined unless it is plain http(s). Blocks javascript: and
+ * data: URLs that a hostile metadata record could carry.
+ */
+export function safeHref(url: string | null | undefined): string | undefined {
+  return url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined;
+}

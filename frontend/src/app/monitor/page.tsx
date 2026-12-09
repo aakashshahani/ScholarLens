@@ -5,6 +5,7 @@ import { api, errorText, waitForJob, isAbortError, MonitorDigest, MonitorTopic, 
 import { PageHeader, Card, EmptyState, Spinner, PrimaryButton, SectionLabel } from "@/components/ui";
 import { Radar, Plus, X, ExternalLink, AlertCircle, CheckCircle2, Clock, BookPlus, Loader2, Quote, Users } from "lucide-react";
 import { cache } from "@/lib/cache";
+import { safeHref } from "@/lib/html";
 
 // Local draft type — what the user is building before saving
 
@@ -53,7 +54,7 @@ function AlertCard({ p, addingIds, onAdd }: {
             {status === "loading" ? <Loader2 size={11} className="animate-spin" /> : <BookPlus size={11} />} Add
           </button>
         )}
-        {p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="p-1 text-[var(--text-3)] hover:text-[var(--gen)] t-all"><ExternalLink size={13} /></a>}
+        {safeHref(p.url) && <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer" className="p-1 text-[var(--text-3)] hover:text-[var(--gen)] t-all"><ExternalLink size={13} /></a>}
       </div>
     </div>
   );
@@ -285,7 +286,7 @@ export default function MonitorPage() {
                 Add
               </button>
             )}
-            <a href={p.url} target="_blank" rel="noopener noreferrer"
+            <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer"
               className="p-1.5 text-[var(--text-3)] hover:text-[var(--gen)] t-all">
               <ExternalLink size={14} />
             </a>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorText, ImportResult } from "@/lib/api";
+import { safeHref } from "@/lib/html";
 import { Card, Spinner, SelectChip, PrimaryButton, PageHeader } from "@/components/ui";
 import { Upload, Search, Plus, CheckCircle2, ExternalLink, FileText, ArrowRight } from "lucide-react";
 
@@ -134,7 +135,7 @@ export default function AddPapersPage() {
                     </div>
                     <div className="shrink-0 flex flex-col items-end gap-2">
                       {status === "done" ? <span className="flex items-center gap-1 text-[12px] text-[var(--support)] font-medium"><CheckCircle2 size={13} /> Added</span> : status === "duplicate" ? <span className="flex items-center gap-1 text-[12px] text-[var(--text-3)] font-medium"><CheckCircle2 size={13} /> Already in library</span> : status === "importing" ? <Spinner /> : r.pdf_url ? <button onClick={() => handleAdd(r, i)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[12px] font-medium t-all hover:opacity-90"><Plus size={13} /> Add</button> : <span className="text-[11px] text-[var(--text-3)]">No PDF</span>}
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-[var(--gen)]">View <ExternalLink size={11} /></a>
+                      <a href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-[var(--gen)]">View <ExternalLink size={11} /></a>
                     </div>
                   </div></Card>
                 );

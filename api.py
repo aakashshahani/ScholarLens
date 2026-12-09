@@ -2644,9 +2644,11 @@ from fastapi.responses import PlainTextResponse
 
 
 def _format_bibtex(paper) -> str:
-    key = re.sub(r"[^a-zA-Z0-9]", "", (paper.authors[0].split()[-1] if paper.authors else "Unknown"))
+    # split() of a blank author or title is [], so fall back instead of indexing it.
+    surname = (paper.authors[0].split() or ["Unknown"])[-1] if paper.authors else "Unknown"
+    key = re.sub(r"[^a-zA-Z0-9]", "", surname)
     key += str(paper.year or "")
-    key += re.sub(r"[^a-zA-Z0-9]", "", paper.title.split()[0]) if paper.title else ""
+    key += re.sub(r"[^a-zA-Z0-9]", "", ((paper.title or "").split() or [""])[0])
     authors_str = " and ".join(paper.authors) if paper.authors else "Unknown"
     lines = [
         f"@article{{{key},",
