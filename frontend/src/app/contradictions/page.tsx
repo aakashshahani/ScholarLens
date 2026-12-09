@@ -139,12 +139,19 @@ export default function ContradictionsPage() {
     // Source of truth: the full relationship table (pure DB read, zero LLM).
     api.listContradictions()
       .then((full) => {
-        if (Array.isArray(full) && full.length > 0) {
+        if (Array.isArray(full)) {
+          // The server is the truth even when it says "none": an empty list
+          // (papers deleted since) must replace a cache that still names them.
           setResults(full);
           rememberFeedback(full);
           cache.write("contradictions", full);
-          setSelected((prev) => prev || firstReal(full));
-          setShowConfig(false);
+          if (full.length > 0) {
+            setSelected((prev) => (prev && full.some((r) => r.id === prev.id) ? prev : firstReal(full)));
+            setShowConfig(false);
+          } else {
+            setSelected(null);
+            setShowConfig(true);
+          }
         } else if (!cached || cached.length === 0) {
           // Nothing persisted and nothing cached → first-run config prompt.
           setShowConfig(true);
