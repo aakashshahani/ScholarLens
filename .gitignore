@@ -40,3 +40,6 @@ tests/.uploads/
 # Tool caches and local agent settings
 .ruff_cache/
 .claude/
+
+# personal notes for Claude Code (local paths, deploy steps); never committed
+CLAUDE.local.md
