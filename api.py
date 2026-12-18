@@ -58,6 +58,8 @@ from config import UPLOAD_DIR, settings
 from db import Database, Paper
 from db.database import User
 from utils.evidence_strength import evidence_gap, score_claim
+from utils.llm import LLMBudgetExceeded
+from utils.llm import daily_budget_usd as llm_daily_budget_usd
 from utils.pdf_parser import PDFRejected, check_pdf_bytes
 
 # ── App Setup ────────────────────────────────────────────────
@@ -173,6 +175,15 @@ async def _security_headers(request: Request, call_next):
 # Unhandled exceptions return a clean message instead of leaking internals
 # (stack traces, file paths) to the client. HTTPException and RateLimitExceeded
 # have their own more-specific handlers and are unaffected.
+@app.exception_handler(LLMBudgetExceeded)
+async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
+    # The shared server key has hit today's spending cap. Say so plainly:
+    # a user with their own key is unaffected and can keep working.
+    return JSONResponse(status_code=503, content={
+        "detail": "The shared AI budget for today is used up. Add your own Anthropic key "
+                  "in Settings to keep going, or try again tomorrow."})
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(request: Request, exc: Exception):
     print(f"[unhandled] {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
@@ -770,6 +781,19 @@ def health(request: Request):
         "papers": paper_count,
         "embeddings": agent.vector_store.count_for_papers(owned),
         "library_fingerprint": f"{paper_count}:{latest_paper}",
+    }
+
+
+@app.get("/api/admin/llm-usage", dependencies=[Depends(require_admin)])
+def llm_usage(days: int = 30):
+    """What Claude calls cost, per purpose and model, over the last `days`.
+    Read from the llm_usage ledger that utils/llm.create() writes."""
+    days = max(1, min(days, 365))
+    return {
+        "days": days,
+        "server_spend_today_usd": db.llm_spend_today("server"),
+        "server_daily_budget_usd": llm_daily_budget_usd(),
+        "by_purpose": db.llm_usage_summary(days),
     }
 
 

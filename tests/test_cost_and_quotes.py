@@ -4,6 +4,7 @@ import pytest
 from conftest import column, scalar
 from test_pipeline import _upload, _wait_analyzed
 
+import api
 from config import settings
 from utils import llm as metered
 
@@ -54,6 +55,27 @@ def test_a_failed_call_is_still_logged():
     with pytest.raises(RuntimeError):
         metered.create(Broken(), purpose="t", model="claude-haiku-4-5")
     assert scalar("SELECT ok FROM llm_usage") is False
+
+
+def test_a_budget_stop_reaches_the_user_as_a_503(alice, monkeypatch):
+    monkeypatch.setenv("SERVER_DAILY_BUDGET_USD", "0")
+    from fakes import make_pdf
+    r = alice.post("/api/papers/upload",
+                   files={"file": ("x.pdf", make_pdf(None, "Budget test", "Body."), "application/pdf")})
+    assert r.status_code == 503
+    assert "budget" in r.json()["detail"]
+
+
+def test_usage_summary_is_admin_only(client, monkeypatch):
+    assert client.get("/api/admin/llm-usage").status_code == 403
+    monkeypatch.setattr(settings, "admin_token", "t" * 32)
+    r = client.get("/api/admin/llm-usage", headers={"x-admin-token": "t" * 32})
+    assert r.status_code == 200
+    assert r.json()["server_daily_budget_usd"] == metered.daily_budget_usd()
+
+
+def test_api_module_exposes_the_budget_handler():
+    assert metered.LLMBudgetExceeded in api.app.exception_handlers
 
 
 def test_only_the_metered_module_calls_the_model():
