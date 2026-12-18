@@ -20,9 +20,9 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 |---|---|
 | **What it does** | Splits papers into claims, finds the claims that disagree, explains why, and proposes hypotheses grounded in those conflicts |
 | **How well** | Contradiction judge: macro-F1 **0.788** (kappa 0.683) on the 30 hand-labelled pairs the prompt was tuned on; search: nDCG@5 **0.98** with a reranker |
-| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it) |
+| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it). Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 117 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 139 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
@@ -35,7 +35,7 @@ Every claim ScholarLens makes about itself is measured. Two subsystems are each 
 
 | Subsystem | Metric | Result |
 |-----------|--------|--------|
-| Contradiction judge (LLM) | macro-F1 / Cohen's kappa | **0.788 / 0.683** on the 30-pair negotiation set, the set the prompt was tuned on over 4 iterations, so this is in-sample. 12 cross-domain pairs were added since and aren't scored yet |
+| Contradiction judge (LLM) | macro-F1 / Cohen's kappa | **0.788 / 0.683** on the 30-pair negotiation set, the set the prompt was tuned on over 4 iterations, so this is in-sample. 12 cross-domain pairs the prompt never saw are the held-out set; the release gates run on them, and they haven't been scored yet |
 | Search reranker | nDCG@5 / MRR | **0.959 to 0.982 / 0.980 to 1.000** on a 25-query graded set with deliberate hard negatives |
 | Two-stage pipeline | LLM calls avoided | 10 papers of 10 claims each have ~4,500 cross-paper claim pairs; a BM25 + dense pre-filter and a 50-pair cap per scan send only a small fraction to the LLM (an estimate from that arithmetic, not a measurement) |
 | Parallel analysis | wall-clock speedup | ~5x faster at identical API cost (6 concurrent analyses per paper) |
@@ -55,6 +55,8 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 - **Search + answer in one surface**: pgvector cosine retrieval (HNSW-indexed) feeds a Voyage cross-encoder reranker that re-scores `(query, passage)` relevance; calibrated relevance tiers, no fake percentage scores. Returns passages instantly, with an optional synthesized answer grounded in those same passages (scope to the whole library or one paper). Reranking is API-based, so it adds no local model weight
 - **Research monitoring**: Watches Semantic Scholar, OpenAlex, and arXiv for new papers matching configured topics (per-topic cadence: daily/weekly/paused); scores candidates against library embeddings; persists results per topic and sends a Gmail digest, as a standalone memory-bounded cron worker. Beyond keyword topics it surfaces **citation alerts** (new papers citing your library) and **author-follow** (new papers by authors you track) via the Semantic Scholar graph, alerts a corpus-wide search engine structurally can't give, because they're native to *your* collection
 - **Insight feed**: Pure DB read on every load; zero LLM calls regardless of library size
+- **Quotes checked by code**: claim extraction must return a passage copied from the paper, and code (not the model) checks it is really there, forgiving only what PDF extraction does to text (line breaks, hyphenation, curly quotes). A claim whose quote is not found is kept and shown but never compared, so a contradiction can't rest on text the paper doesn't contain (`utils/quote_check.py`)
+- **Every model call metered**: one module (`utils/llm.py`) makes every Claude call, prices it from the response's token counts, and logs purpose, model, key and dollars to an `llm_usage` table. Calls on the shared server key stop at `SERVER_DAILY_BUDGET_USD` (default $0.50) with a clear 503; a user's own key is logged but never capped. `GET /api/admin/llm-usage` reports cost per feature
 - **Multi-user + BYOK**: Per-user library isolation, per-user Anthropic keys encrypted at rest with Fernet. Auth is pluggable via `AUTH_PROVIDER`: built-in bcrypt + httpOnly session cookies (default), or Clerk (JWT verification with link-by-identity that preserves an existing library)
 
 ---
@@ -236,6 +238,8 @@ Key improvements in Task 2c:
 
 **Note on Task 2 regression:** Moving from summary-based to source-text claim extraction initially hurt performance (0.690 → 0.648). The extracted claims were more precise but also more verbose and statistically dense, making the nuance/contradiction boundary harder to navigate without targeted prompt engineering. Tasks 2b and 2c address this, the final result outperforms the summary-based baseline on all metrics.
 
+**Held-out set and release gates.** The original 30 pairs carry `tuned_on` (the prompt was iterated on them), so their score is in-sample and is never the headline. Every run reports tuned and held-out pairs separately, and `eval/gates.py` decides whether a judge change can ship using the held-out pairs only: macro-F1 at least 0.70, Cohen's kappa at least 0.60, tension recall at least 0.90, contradiction recall at least 0.66, and no class below F1 0.40 (a class with fewer than 3 gold pairs is reported, not gated). Each threshold has its reason written next to it. The run also prints a bootstrap 95% interval on macro-F1, because on 12 pairs that interval is wide and the reader should see it, plus what the run cost from the usage ledger. `python eval/run_eval.py --split heldout` scores only the held-out pairs and writes `eval/gate_report.json`.
+
 ---
 
 ### 6. Hypothesis generation with conflict grounding
@@ -326,7 +330,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 117 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 139 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private, and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -458,7 +462,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    117 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    139 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -544,7 +548,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 117 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 139 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
