@@ -533,6 +533,22 @@ class Database:
                     UNIQUE(user_id, name)
                 )
             """)
+            # One row per Claude call: what it was for, what it cost, whose key.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS llm_usage (
+                    id                  BIGSERIAL PRIMARY KEY,
+                    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    purpose             TEXT NOT NULL,
+                    model               TEXT NOT NULL,
+                    key_source          TEXT NOT NULL,
+                    input_tokens        INTEGER NOT NULL DEFAULT 0,
+                    output_tokens       INTEGER NOT NULL DEFAULT 0,
+                    cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+                    cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+                    cost_usd            DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    ok                  BOOLEAN NOT NULL
+                )
+            """)
             # Migrations: add columns to existing tables
             cur.execute(
                 "ALTER TABLE relationships ADD COLUMN IF NOT EXISTS user_feedback TEXT"
@@ -562,7 +578,7 @@ class Database:
                 "relationships", "hypothesis_cache", "sessions",
                 "monitor_topics", "paper_tags", "monitor_results",
                 "hypothesis_feedback", "followed_authors",
-                "hypothesis_runs", "clusters",
+                "hypothesis_runs", "clusters", "llm_usage",
             ]:
                 cur.execute(f"ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY")
             # Indexes
@@ -585,6 +601,7 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_hyp_runs_user ON hypothesis_runs(user_id)",
                 "CREATE INDEX IF NOT EXISTS idx_hyp_runs_created ON hypothesis_runs(created_at DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_clusters_user ON clusters(user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at DESC)",
             ]:
                 cur.execute(idx_sql)
 
@@ -856,6 +873,48 @@ class Database:
             full_text=row.get("full_text"), page_count=row["page_count"],
             user_id=row.get("user_id"), created_at=row["created_at"],
         )
+
+    # ── LLM usage ledger ──────────────────────────────────────────────────────
+
+    def record_llm_usage(self, *, purpose: str, model: str, key_source: str,
+                         input_tokens: int, output_tokens: int, cache_write_tokens: int,
+                         cache_read_tokens: int, cost_usd: float, ok: bool) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                """INSERT INTO llm_usage
+                   (purpose, model, key_source, input_tokens, output_tokens,
+                    cache_write_tokens, cache_read_tokens, cost_usd, ok)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (purpose, model, key_source, input_tokens, output_tokens,
+                 cache_write_tokens, cache_read_tokens, cost_usd, ok),
+            )
+
+    def llm_spend_today(self, key_source: str = "server") -> float:
+        """Dollars spent on one key source since 00:00 UTC."""
+        with self._cursor() as cur:
+            cur.execute(
+                """SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM llm_usage
+                   WHERE key_source = %s
+                     AND created_at >= date_trunc('day', now(), 'UTC')""",
+                (key_source,),
+            )
+            return float(cur.fetchone()["spent"])
+
+    def llm_usage_summary(self, days: int = 30) -> list[dict]:
+        """Per purpose and model: calls, failures, total and median cost."""
+        with self._cursor() as cur:
+            cur.execute(
+                """SELECT purpose, model, COUNT(*) AS calls,
+                          COUNT(*) FILTER (WHERE NOT ok) AS failed,
+                          SUM(cost_usd) AS total_usd,
+                          percentile_cont(0.5) WITHIN GROUP (ORDER BY cost_usd) AS median_usd,
+                          SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens
+                   FROM llm_usage
+                   WHERE created_at >= now() - make_interval(days => %s)
+                   GROUP BY purpose, model ORDER BY total_usd DESC""",
+                (days,),
+            )
+            return [dict(r) for r in cur.fetchall()]
 
     # ── Claims cache ──────────────────────────────────────────────────────────
 

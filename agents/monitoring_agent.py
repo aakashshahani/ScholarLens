@@ -27,7 +27,7 @@ from anthropic import Anthropic
 from agents.paper_import import ImportResult, PaperImporter
 from config import settings
 from db import Database
-from utils import VectorStore
+from utils import VectorStore, llm
 
 
 @dataclass
@@ -312,7 +312,8 @@ class MonitoringAgent:
                     )
 
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="monitor_digest", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=1024,
                 system=(
@@ -337,6 +338,8 @@ class MonitoringAgent:
                 }],
             )
             return response.content[0].text
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Digest summary failed: {e}")
             return papers_text

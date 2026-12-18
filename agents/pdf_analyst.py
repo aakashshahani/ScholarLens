@@ -35,7 +35,7 @@ from anthropic import Anthropic
 
 from config import settings
 from db import AnalysisResult, Chunk, Database, Paper
-from utils import VectorStore, chunk_text, extract_pdf
+from utils import VectorStore, chunk_text, extract_pdf, llm
 from utils.llm_json import parse_llm_json
 from utils.pdf_parser import PDFRejected
 
@@ -162,7 +162,8 @@ class PDFAnalysisAgent:
     def _extract_metadata(self, first_pages_text: str, api_key: str | None = None, model: str | None = None) -> dict:
         """Use Claude to extract title, authors, year, abstract from paper text."""
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="metadata_extraction", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=1024,
                 system=(
@@ -196,6 +197,8 @@ class PDFAnalysisAgent:
                 except ValueError:
                     meta["year"] = None
             return meta
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Metadata extraction failed: {e}")
             return {"title": "", "authors": [], "year": None, "abstract": ""}
@@ -311,7 +314,8 @@ class PDFAnalysisAgent:
         Returns a status dict for logging.
         """
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="paper_analysis", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=max_tokens,
                 system=(
@@ -341,6 +345,8 @@ class PDFAnalysisAgent:
                 content=content,
             ))
             return {"type": analysis_type, "status": "ok", "chars": len(content)}
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Analysis failed [{analysis_type}] for {paper_id}: {e}")
             return {"type": analysis_type, "status": "error", "error": str(e)}
@@ -529,7 +535,8 @@ class PDFAnalysisAgent:
 
         # Step 4: Single LLM call — no tools, no loop, no growing message list
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="ask_answer", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=800,
                 system=system_prompt,
@@ -538,6 +545,8 @@ class PDFAnalysisAgent:
             answer = response.content[0].text if response.content else ""
             # Release the response object immediately
             del response
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"[ask] answer generation failed: {type(e).__name__}: {e}")
             raise RuntimeError("Could not generate an answer right now. Please try again.") from e

@@ -43,7 +43,7 @@ from agents.pdf_analyst import _sanitize_for_xml
 from config import settings
 from db import Database, StoredClaim, StoredRelationship
 from db.database import flip_side
-from utils import VectorStore
+from utils import VectorStore, llm
 from utils.bm25_index import BM25Index
 from utils.llm_json import parse_llm_json
 
@@ -169,7 +169,8 @@ class ContradictionAgent:
             source_text += "\n\n[text truncated — only the first 32 000 characters were processed]"
 
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="claim_extraction", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=2048,
                 system=(
@@ -247,6 +248,8 @@ class ContradictionAgent:
 
             return [_stored_to_claim(sc, paper.title) for sc in stored_claims]
 
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Claim extraction failed for {paper_id}: {e}")
             return []
@@ -496,7 +499,8 @@ class ContradictionAgent:
         """One Stage-2 LLM judgment. Never raises: a failure comes back as a
         relationship="error" result."""
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="judge", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=1024,
                 messages=[{
@@ -559,6 +563,8 @@ class ContradictionAgent:
                 retrieval_source=pair.retrieval_source,
             )
 
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Judgment failed: {e}")
             result = ContradictionResult(
@@ -816,7 +822,8 @@ class ContradictionAgent:
         sample = claim_texts[:6]
         formatted = "\n".join(f"- {t}" for t in sample)
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="cluster_naming", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=256,
                 messages=[{
@@ -839,6 +846,8 @@ class ContradictionAgent:
                 parsed.get("research_question"),
                 parsed.get("description"),
             )
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Cluster naming failed: {e}")
             first = claim_texts[0][:50] if claim_texts else "Research"

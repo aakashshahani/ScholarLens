@@ -24,8 +24,17 @@ class _Text:
 
 
 @dataclass
+class _Usage:
+    input_tokens: int = 1000
+    output_tokens: int = 200
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
+
+
+@dataclass
 class _Response:
     content: list
+    usage: _Usage
 
 
 class _Messages:
@@ -36,7 +45,7 @@ class _Messages:
         prompt = messages[-1]["content"] if messages else ""
         kind, text = self._owner.answer(system or "", prompt)
         self._owner.calls[kind] = self._owner.calls.get(kind, 0) + 1
-        return _Response(content=[_Text(text)])
+        return _Response(content=[_Text(text)], usage=_Usage())
 
 
 class FakeAnthropic:

@@ -39,7 +39,7 @@ from anthropic import Anthropic
 
 from config import settings
 from db import Database, HypothesisRun, StoredClaim, StoredRelationship
-from utils import VectorStore
+from utils import VectorStore, llm
 from utils.llm_json import parse_llm_json
 
 # ── Novelty thresholds ───────────────────────────────────────
@@ -365,7 +365,8 @@ class HypothesisAgent:
             )
 
         try:
-            response = self._anthropic(api_key).messages.create(
+            response = llm.create(
+                self._anthropic(api_key), purpose="hypotheses", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=4096,
                 messages=[{
@@ -394,6 +395,8 @@ class HypothesisAgent:
 
             parsed = parse_llm_json(response.content[0].text)
 
+        except llm.LLMBudgetExceeded:
+            raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
             print(f"Hypothesis generation failed: {e}")
             return []
