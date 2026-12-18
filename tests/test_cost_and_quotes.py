@@ -1,12 +1,76 @@
-"""Every Claude call is priced and logged and the server key has a daily cap."""
+"""Every Claude call is priced and logged, the server key has a daily cap,
+and quotes are checked by code."""
 
 import pytest
 from conftest import column, scalar
-from test_pipeline import _upload, _wait_analyzed
+from test_pipeline import _upload, _wait_analyzed, _wait_job
 
 import api
+from agents.contradiction_agent import Claim, scannable
 from config import settings
 from utils import llm as metered
+from utils.quote_check import quote_in_text
+
+# ── Quote check ──────────────────────────────────────────────
+
+PAGE = (
+    "We report state-of-the-\nart results: accuracy rose to 91.2% (p < 0.001) on the held\n"
+    "out set, a “large” gain over the ﬁne-tuned baseline."
+)
+
+
+def test_a_quote_survives_line_breaks_hyphenation_and_curly_quotes():
+    assert quote_in_text("accuracy rose to 91.2% (p < 0.001) on the held out set", PAGE)
+    assert quote_in_text("state-of-the-art results: accuracy rose", PAGE)
+    assert quote_in_text('a "large" gain over the fine-tuned baseline', PAGE)
+
+
+@pytest.mark.parametrize("quote", [
+    "accuracy rose to 93.2% (p < 0.001) on the held out set",   # a number changed
+    "accuracy rose to 91.2% (p = 0.001) on the held out set",   # a comparison changed
+    "accuracy improved to 91.2% (p < 0.001) on the held out set",  # reworded
+    "accuracy rose",                                            # too short to mean anything
+    "",
+    None,
+])
+def test_a_quote_that_is_not_in_the_paper_fails(quote):
+    assert not quote_in_text(quote, PAGE)
+
+
+def test_an_elided_quote_needs_every_part_in_order():
+    assert quote_in_text("We report state-of-the-art results ... a large gain over the", PAGE)
+    assert not quote_in_text("a large gain over the ... We report state-of-the-art results", PAGE)
+
+
+def test_unverified_claims_never_reach_the_judge(monkeypatch):
+    def claim(cid, verified):
+        return Claim(id=cid, paper_id="p", paper_title="t", text=cid, section="results",
+                     confidence="high", quote_verified=verified)
+    claims = [claim("ok", True), claim("bad", False), claim("legacy", None)]
+    assert [c.id for c in scannable(claims)] == ["ok", "legacy"]
+    monkeypatch.setattr(settings, "require_verified_quotes", False)
+    assert len(scannable(claims)) == 3
+
+
+def test_extraction_stores_the_quote_and_whether_code_found_it(alice):
+    paper = _upload(alice, "Sparse attention for long documents",
+                    "We evaluate sparse attention on long document question answering.",
+                    "Sparse attention improves accuracy on long documents by 4 points.")
+    _wait_analyzed(alice, paper["id"])
+    other = _upload(alice, "Dense attention still wins",
+                    "We revisit attention for long document question answering.",
+                    "Sparse attention reduces accuracy on long documents by 3 points.")
+    _wait_analyzed(alice, other["id"])
+    _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
+
+    verified = column("SELECT quote_verified FROM claims WHERE paper_id = %s ORDER BY text", (paper["id"],))
+    assert sorted(verified) == [False, True]  # the fake's invented quote fails, the real one passes
+    # Only verified claims were compared, so every stored relationship links two of them.
+    assert scalar("""SELECT COUNT(*) FROM relationships r
+                     JOIN claims a ON a.id = r.claim_lo JOIN claims b ON b.id = r.claim_hi
+                     WHERE a.quote_verified IS FALSE OR b.quote_verified IS FALSE""") == 0
+    assert scalar("SELECT COUNT(*) FROM relationships") >= 1
+
 
 # ── Cost ledger ──────────────────────────────────────────────
 

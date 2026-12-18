@@ -70,6 +70,11 @@ class Settings:
     free_sonnet_limit: int = field(default_factory=lambda: _env_int("FREE_SONNET_LIMIT", 2))
     # Total free actions (Haiku + Sonnet) on the SERVER key before BYOK required.
     free_action_limit: int = field(default_factory=lambda: _env_int("FREE_ACTION_LIMIT", 15))
+    # Claims whose quote is not found in their paper stay out of contradiction
+    # scans (agents/contradiction_agent.py, scannable()).
+    require_verified_quotes: bool = field(
+        default_factory=lambda: _env_bool("REQUIRE_VERIFIED_QUOTES", True)
+    )
 
     # Voyage AI embedding model — voyage-3.5-lite (1024-dim).
     # Replaces local MiniLM to eliminate torch RAM overhead on Render free tier.

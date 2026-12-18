@@ -171,6 +171,10 @@ class StoredClaim:
     evidence: str | None = None
     conditions: str | None = None
     source_quote: str | None = None
+    # True when source_quote was found verbatim in the paper text, False when
+    # the model gave a quote that is not there (or none), None for claims
+    # extracted before quotes were required.
+    quote_verified: bool | None = None
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @property
@@ -553,6 +557,7 @@ class Database:
             cur.execute(
                 "ALTER TABLE relationships ADD COLUMN IF NOT EXISTS user_feedback TEXT"
             )
+            cur.execute("ALTER TABLE claims ADD COLUMN IF NOT EXISTS quote_verified BOOLEAN")
             # Per-topic scan cadence (daily / weekly / paused), honored by the worker.
             cur.execute(
                 "ALTER TABLE monitor_topics ADD COLUMN IF NOT EXISTS cadence TEXT NOT NULL DEFAULT 'daily'"
@@ -924,10 +929,11 @@ class Database:
                 cur,
                 """INSERT INTO claims
                    (id, paper_id, text, section, confidence,
-                    evidence, conditions, source_quote, created_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    evidence, conditions, source_quote, quote_verified, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 [(c.id, c.paper_id, _clean(c.text), _clean(c.section), _clean(c.confidence),
-                  _clean(c.evidence), _clean(c.conditions), _clean(c.source_quote), c.created_at)
+                  _clean(c.evidence), _clean(c.conditions), _clean(c.source_quote),
+                  c.quote_verified, c.created_at)
                  for c in claims],
             )
 
@@ -939,7 +945,8 @@ class Database:
                 StoredClaim(id=r["id"], paper_id=r["paper_id"], text=r["text"],
                             section=r["section"], confidence=r["confidence"],
                             evidence=r["evidence"], conditions=r["conditions"],
-                            source_quote=r["source_quote"], created_at=r["created_at"])
+                            source_quote=r["source_quote"], quote_verified=r.get("quote_verified"),
+                            created_at=r["created_at"])
                 for r in rows
             ]
 
@@ -955,7 +962,8 @@ class Database:
                 c = StoredClaim(id=r["id"], paper_id=r["paper_id"], text=r["text"],
                                 section=r["section"], confidence=r["confidence"],
                                 evidence=r["evidence"], conditions=r["conditions"],
-                                source_quote=r["source_quote"], created_at=r["created_at"])
+                                source_quote=r["source_quote"], quote_verified=r.get("quote_verified"),
+                                created_at=r["created_at"])
                 result.setdefault(r["paper_id"], []).append(c)
             return result
 

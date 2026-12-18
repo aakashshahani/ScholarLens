@@ -75,10 +75,13 @@ class FakeAnthropic:
             doc = self._document(prompt)
             m = re.search(r"CLAIM: (.*)", doc)
             claim = m.group(1).strip() if m else "Method X improves accuracy on benchmark B."
+            # The first claim quotes the paper; the second "quotes" a sentence
+            # the paper does not contain, so its quote fails verification.
             return "claims", json.dumps([
-                {"text": claim, "section": "results", "confidence": "high"},
+                {"text": claim, "section": "results", "confidence": "high", "source_quote": claim},
                 {"text": "The effect held in a sample of n=120 participants.", "section": "methods",
-                 "confidence": "medium"},
+                 "confidence": "medium",
+                 "source_quote": "The effect held in a sample of n=120 participants."},
             ])
         if '"relationship"' in prompt or "relationship" in system.lower():
             return "judge", json.dumps({
