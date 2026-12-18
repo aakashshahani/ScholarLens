@@ -1,5 +1,5 @@
 """Every Claude call is priced and logged, the server key has a daily cap,
-and quotes are checked by code."""
+quotes are checked by code, and the eval gates judge held-out pairs only."""
 
 import pytest
 from conftest import column, scalar
@@ -8,6 +8,8 @@ from test_pipeline import _upload, _wait_analyzed, _wait_job
 import api
 from agents.contradiction_agent import Claim, scannable
 from config import settings
+from eval import gates
+from eval.run_eval import DEFAULT_GOLD, gate_report, load_gold
 from utils import llm as metered
 from utils.quote_check import quote_in_text
 
@@ -136,6 +138,46 @@ def test_usage_summary_is_admin_only(client, monkeypatch):
     r = client.get("/api/admin/llm-usage", headers={"x-admin-token": "t" * 32})
     assert r.status_code == 200
     assert r.json()["server_daily_budget_usd"] == metered.daily_budget_usd()
+
+
+# ── Release gates ────────────────────────────────────────────
+
+def test_the_original_thirty_pairs_are_marked_tuned():
+    gold = load_gold(DEFAULT_GOLD)
+    assert sum(g["tuned_on"] for g in gold) == 30
+    assert all(g["domain"] != "negotiation_ai" for g in gold if not g["tuned_on"])
+
+
+def _preds(pairs, tuned=False):
+    return [{"gold_label": g, "pred_label": p, "tuned_on": tuned} for g, p in pairs]
+
+
+def test_gates_ignore_tuned_pairs():
+    perfect_tuned = _preds([("support", "support")] * 10, tuned=True)
+    assert gate_report(perfect_tuned) is None
+
+
+def test_a_missed_contradiction_fails_even_when_the_average_looks_fine():
+    labels = ["contradiction", "support", "nuance", "unrelated"]
+    good = [(lbl, lbl) for lbl in labels for _ in range(3)]
+    # Two of three contradictions called "support": tension missed twice.
+    bad = [("contradiction", "support")] * 2 + [("contradiction", "contradiction")] + good[3:]
+    report = gate_report(_preds(bad))
+    failed = {g["name"] for g in report["gates"] if g["passed"] is False}
+    assert report["verdict"] == "FAIL"
+    assert {"contradiction_recall", "tension_recall"} <= failed
+
+
+def test_a_class_with_too_few_examples_is_reported_not_gated():
+    m = {"per_class": {"contradiction": {"recall": 0.0, "f1": 0.0, "support": 2},
+                       "support": {"recall": 1, "f1": 1, "support": 5},
+                       "nuance": {"recall": 1, "f1": 1, "support": 5},
+                       "unrelated": {"recall": 1, "f1": 1, "support": 5}},
+         "macro_f1": 0.75}
+    result = gates.evaluate(m, kappa=0.7, binary={"tension_recall": 1.0})
+    contra = next(g for g in result if g.name == "contradiction_recall")
+    assert contra.passed is None
+    assert gates.verdict(result) == "PASS"
 
 
 def test_api_module_exposes_the_budget_handler():

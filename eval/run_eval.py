@@ -9,8 +9,14 @@ the production judge_pair with use_cache=False, and reports:
   - Category accuracy
   - Disagreement dump (the rows where the engine got it wrong)
 
+Pairs carry `tuned_on`: the original 30 negotiation pairs were used to
+iterate the prompt, so their score is in-sample. Every run reports the tuned
+and held-out pairs separately, and the release gates in gates.py are judged on
+held-out pairs only (written to gate_report.json).
+
 Usage:
     python run_eval.py                  # full eval (calls LLM)
+    python run_eval.py --split heldout  # only the pairs the prompt never saw
     python run_eval.py --dry-run        # print pairs, no LLM calls
     python run_eval.py --gold other.json  # use a different gold file
 """
@@ -18,6 +24,7 @@ Usage:
 import argparse
 import hashlib
 import json
+import random
 import sys
 import uuid
 from collections import defaultdict
@@ -32,12 +39,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from agents.contradiction_agent import Claim, ClaimPair, ContradictionAgent
+from eval import gates as release_gates
+from utils import llm
 
 # ── Constants ────────────────────────────────────────────────
 
 RELATIONSHIP_LABELS = ["contradiction", "support", "nuance", "unrelated"]
 EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_GOLD = EVAL_DIR / "gold_claims.json"
+GATE_REPORT = EVAL_DIR / "gate_report.json"
 
 
 # ── Load gold data ───────────────────────────────────────────
@@ -64,6 +74,9 @@ def load_gold(path: Path) -> list[dict]:
             f"Entry {i} has invalid label '{entry['label']}'. "
             f"Must be one of {RELATIONSHIP_LABELS}"
         )
+        # The original pairs (no domain field) are the ones the prompt was
+        # tuned on; every pair added after carries its own domain.
+        entry.setdefault("tuned_on", "domain" not in entry)
         entry.setdefault("domain", "negotiation_ai")
         entry.setdefault("split", _hash_split(entry["id"]))
     return data
@@ -177,6 +190,49 @@ def compute_category_accuracy(
     return result
 
 
+def summarize(predictions: list[dict]) -> dict:
+    """Metrics, kappa and the binary tension view for a set of predictions."""
+    gold = [p["gold_label"] for p in predictions]
+    pred = [p["pred_label"] for p in predictions]
+    return {
+        "metrics": compute_metrics(gold, pred),
+        "cohens_kappa": compute_cohens_kappa(gold, pred),
+        "binary_tension": compute_binary_tension(gold, pred),
+    }
+
+
+def bootstrap_macro_f1(predictions: list[dict], n: int = 2000, seed: int = 7) -> tuple[float, float]:
+    """95% percentile interval for macro-F1 by resampling pairs. On a dozen
+    pairs it is wide, and that width is the honest size of the claim."""
+    if not predictions:
+        return (0.0, 0.0)
+    rng = random.Random(seed)
+    scores = []
+    for _ in range(n):
+        sample = [rng.choice(predictions) for _ in predictions]
+        scores.append(compute_metrics([p["gold_label"] for p in sample],
+                                      [p["pred_label"] for p in sample])["macro_f1"])
+    scores.sort()
+    return (round(scores[int(0.025 * n)], 3), round(scores[int(0.975 * n) - 1], 3))
+
+
+def gate_report(predictions: list[dict]) -> dict | None:
+    """Gates on the held-out pairs of this run; None when the run had none."""
+    held = [p for p in predictions if not p.get("tuned_on")]
+    if not held:
+        return None
+    summary = summarize(held)
+    gs = release_gates.evaluate(summary["metrics"], summary["cohens_kappa"], summary["binary_tension"])
+    return {
+        "verdict": release_gates.verdict(gs),
+        "n_pairs": len(held),
+        "macro_f1": summary["metrics"]["macro_f1"],
+        "macro_f1_95ci": bootstrap_macro_f1(held),
+        "cohens_kappa": summary["cohens_kappa"],
+        "gates": release_gates.as_dicts(gs),
+    }
+
+
 # ── Display ──────────────────────────────────────────────────
 
 def print_confusion_matrix(matrix: dict):
@@ -243,6 +299,7 @@ def run_eval(gold: list[dict]) -> dict:
     # The agent is instantiated but we never call extract_claims or
     # find_claim_pairs — we bypass Stage 1 entirely.
     agent = ContradictionAgent()
+    llm.reset_session_tally()
 
     gold_labels = []
     pred_labels = []
@@ -277,6 +334,7 @@ def run_eval(gold: list[dict]) -> dict:
             "id": entry["id"],
             "domain": entry.get("domain", "unknown"),
             "split": entry.get("split", "unknown"),
+            "tuned_on": entry.get("tuned_on", False),
             "gold_label": gold_label,
             "pred_label": pred_label,
             "gold_category": gold_cat,
@@ -305,8 +363,18 @@ def run_eval(gold: list[dict]) -> dict:
     kappa = compute_cohens_kappa(gold_labels, pred_labels)
     binary = compute_binary_tension(gold_labels, pred_labels)
     per_domain = per_domain_breakdown(all_predictions)
+    by_set = {
+        name: summarize(subset) | {"n": len(subset)}
+        for name, subset in (
+            ("tuned (in-sample)", [p for p in all_predictions if p["tuned_on"]]),
+            ("held-out", [p for p in all_predictions if not p["tuned_on"]]),
+        ) if subset
+    }
 
     return {
+        "by_set": by_set,
+        "gate_report": gate_report(all_predictions),
+        "cost": llm.session_tally(),
         "metrics": metrics,
         "category_accuracy": cat_accuracy,
         "cohens_kappa": kappa,
@@ -389,10 +457,10 @@ def main():
     )
     parser.add_argument(
         "--split",
-        choices=["all", "train", "test"],
+        choices=["all", "train", "test", "heldout"],
         default="all",
-        help="Evaluate only one split (default: all). Tune prompts on train, "
-             "report on the held-out test split to avoid overfitting the prompt.",
+        help="Evaluate only one split (default: all). 'heldout' is every pair the "
+             "prompt was never tuned on; tune on train, report on test.",
     )
     parser.add_argument(
         "--domain",
@@ -409,7 +477,9 @@ def main():
 
     gold = load_gold(gold_path)
 
-    if args.split != "all":
+    if args.split == "heldout":
+        gold = [g for g in gold if not g["tuned_on"]]
+    elif args.split != "all":
         gold = [g for g in gold if g["split"] == args.split]
     if args.domain:
         gold = [g for g in gold if g["domain"] == args.domain]
@@ -458,6 +528,28 @@ def main():
                   f"acc {m['accuracy']:.1%}  (n={m['n']})")
         print()
 
+    # Tuned vs held-out: the in-sample number is never the headline.
+    if len(results["by_set"]) > 1:
+        print("By set:")
+        for name, sub in results["by_set"].items():
+            print(f"  {name:>18}: macro-F1 {sub['metrics']['macro_f1']:.3f}  "
+                  f"kappa {sub['cohens_kappa']:.3f}  (n={sub['n']})")
+        print()
+
+    report = results["gate_report"]
+    if report:
+        lo, hi = report["macro_f1_95ci"]
+        print(f"Release gates on {report['n_pairs']} held-out pairs: {report['verdict']}  "
+              f"(macro-F1 {report['macro_f1']:.3f}, 95% bootstrap {lo:.3f} to {hi:.3f})")
+        for g in report["gates"]:
+            mark = {True: "pass", False: "FAIL", None: "info"}[g["passed"]]
+            print(f"  [{mark}] {g['name']:<24} {g['value']:.3f}  (min {g['threshold']:.2f})  {g['why']}")
+        print()
+
+    cost = results["cost"]
+    print(f"Cost of this run: ${cost['cost_usd']:.4f} over {cost['calls']} calls "
+          f"({cost['input_tokens']:,} input / {cost['output_tokens']:,} output tokens)\n")
+
     # Disagreements
     n_disagree = len(results["disagreements"])
     if n_disagree > 0:
@@ -486,11 +578,25 @@ def main():
             "category_accuracy": results["category_accuracy"],
             "cohens_kappa": results["cohens_kappa"],
             "binary_tension": results["binary_tension"],
+            "by_set": {k: {"metrics": v["metrics"], "cohens_kappa": v["cohens_kappa"], "n": v["n"]}
+                       for k, v in results["by_set"].items()},
+            "cost": results["cost"],
             "run_time": results["run_time"],
             "num_pairs": results["num_pairs"],
             "num_disagreements": len(results["disagreements"]),
         }, f, indent=2, ensure_ascii=False)
     print(f"Metrics saved to:       {results_path}")
+
+    if report:
+        with open(GATE_REPORT, "w", encoding="utf-8") as f:
+            json.dump({**report, "model": settings_model(), "run_time": results["run_time"],
+                       "cost": results["cost"]}, f, indent=2, ensure_ascii=False)
+        print(f"Gate report saved to:   {GATE_REPORT}")
+
+
+def settings_model() -> str:
+    from config import settings
+    return settings.anthropic_model
 
 
 if __name__ == "__main__":
