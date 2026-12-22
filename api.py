@@ -178,6 +178,7 @@ MAX_BATCH_FILES = 20
 _MULTIPART_OVERHEAD = 1024 * 1024
 _MAX_JSON_BODY = 5 * 1024 * 1024
 MAX_SCOPE_IDS = 1000
+MAX_TOPICS = MAX_AUTHORS = 50
 
 
 def _body_limit(path: str) -> int:
@@ -2044,17 +2045,18 @@ def create_monitor_topic(
         raise HTTPException(status_code=400, detail="At least one keyword is required.")
     cadence = req.cadence if req.cadence in ("daily", "weekly", "paused") else "daily"
     name = req.name.strip()
-    # Scan results are stored per (user, topic name), so a second topic with
-    # the same name would silently overwrite the first one's results.
-    if any(t.name.strip().lower() == name.lower() for t in db.list_monitor_topics(user.id)):
-        raise HTTPException(status_code=409, detail="You already have a topic with this name.")
     topic = db.create_monitor_topic(
         user_id=user.id,
         name=name,
         keywords=keywords,
         sources=sources,
         cadence=cadence,
+        limit=MAX_TOPICS,
     )
+    if not topic:
+        full = len(db.list_monitor_topics(user.id)) >= MAX_TOPICS
+        raise HTTPException(status_code=409, detail=f"You can have {MAX_TOPICS} topics. Delete one first." if full
+                            else "You already have a topic with this name.")
     return {
         "id": topic.id,
         "name": topic.name,
@@ -2109,6 +2111,9 @@ def list_followed_authors(user: User = Depends(authlib.get_current_user)):
 
 @app.post("/api/monitor/authors")
 def follow_author(req: FollowAuthorRequest, user: User = Depends(authlib.get_current_user)):
+    # Each author is two paced calls to a source every user shares.
+    if len(db.list_followed_authors(user.id)) >= MAX_AUTHORS:
+        raise HTTPException(status_code=409, detail=f"You can follow {MAX_AUTHORS} authors. Remove one first.")
     created = db.add_followed_author(user.id, req.name)
     return {"name": req.name.strip(), "created": created}
 

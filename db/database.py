@@ -873,39 +873,33 @@ class Database:
 
     @staticmethod
     def _title_key(title: str) -> str:
-        return re.sub(r"[^a-z0-9]", "", (title or "").lower())[:80]
+        """Letters and digits of any alphabet: keeping only a to z made every Chinese title
+        about BERT the same paper."""
+        return re.sub(r"[\W_]+", "", (title or "").lower())[:80]
 
     def find_duplicate(self, title: str, doi: str | None = None,
                        arxiv_id: str | None = None, *, user_id: str,
                        exclude_id: str | None = None) -> Paper | None:
-        """A paper already in `user_id`'s library matching by DOI, arXiv id
-        (ignoring the version suffix) or normalised title. Scoped to one user:
-        the same paper in someone else's library is not a duplicate.
-        `exclude_id` skips the row being checked (a just-ingested upload)."""
-        conds = []
-        params: list = []
-        if doi:
-            conds.append("lower(doi) = lower(%s)")
-            params.append(doi.strip())
-        if arxiv_id:
-            conds.append(r"regexp_replace(arxiv_id, 'v\d+$', '') = %s")
-            params.append(re.sub(r"v\d+$", "", arxiv_id.strip()))
+        """A paper already in `user_id`'s library with the same DOI, arXiv id (ignoring the
+        version) or title. Scoped to one user: the same paper in someone else's library is not a
+        duplicate. `exclude_id` is a paper just added: only ones added before it count, so of two
+        identical uploads at the same moment one stays (they used to delete each other)."""
+        same_doi = (doi or "").strip().lower()
+        version = re.compile(r"v\d+$")
+        same_arxiv = version.sub("", (arxiv_id or "").strip())
         key = self._title_key(title)
-        if key:
-            conds.append("left(regexp_replace(lower(title), '[^a-z0-9]', '', 'g'), 80) = %s")
-            params.append(key)
-        if not conds:
-            return None
-        sql = f"SELECT * FROM papers WHERE user_id = %s AND ({' OR '.join(conds)})"
-        params.insert(0, user_id)
-        if exclude_id:
-            sql += " AND id != %s"
-            params.append(exclude_id)
-        sql += " ORDER BY created_at ASC LIMIT 1"
         with self._cursor() as cur:
-            cur.execute(sql, params)
-            row = cur.fetchone()
-            return self._row_to_paper(row) if row else None
+            cur.execute("SELECT id, title, doi, arxiv_id FROM papers WHERE user_id = %(user)s "
+                        "AND (%(me)s::text IS NULL OR (created_at, id) < "
+                        "(SELECT created_at, id FROM papers WHERE id = %(me)s)) "
+                        "ORDER BY created_at, id", {"user": user_id, "me": exclude_id})
+            for row in cur.fetchall():
+                if ((same_doi and same_doi == (row["doi"] or "").lower())
+                        or (same_arxiv and same_arxiv == version.sub("", row["arxiv_id"] or ""))
+                        or (key and key == self._title_key(row["title"]))):
+                    cur.execute("SELECT * FROM papers WHERE id = %s", (row["id"],))
+                    return self._row_to_paper(cur.fetchone())
+        return None
 
     @staticmethod
     def _row_to_paper(row) -> Paper:
@@ -1039,7 +1033,9 @@ class Database:
                 """INSERT INTO relationships
                    (id, claim_lo, claim_hi, paper_a, paper_b, relationship, category,
                     explanation, stronger_evidence, resolution, similarity, created_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                   -- a paper deleted while its pair was being judged takes its claims with it
+                   WHERE (SELECT count(*) FROM (SELECT 1 FROM claims WHERE id IN (%s, %s) FOR KEY SHARE) c) = 2
                    ON CONFLICT(claim_lo, claim_hi) DO UPDATE SET
                      paper_a=EXCLUDED.paper_a, paper_b=EXCLUDED.paper_b,
                      relationship=EXCLUDED.relationship, category=EXCLUDED.category,
@@ -1049,7 +1045,7 @@ class Database:
                      created_at=EXCLUDED.created_at""",
                 (rel.id, rel.claim_lo, rel.claim_hi, rel.paper_a, rel.paper_b, rel.relationship, rel.category,
                  rel.explanation, rel.stronger_evidence, rel.resolution, rel.similarity,
-                 rel.created_at),
+                 rel.created_at, rel.claim_lo, rel.claim_hi),
             )
 
     def get_relationship(self, claim_a: str, claim_b: str) -> "StoredRelationship | None":
@@ -1466,10 +1462,20 @@ class Database:
         keywords: list[str],
         sources: list[str],
         cadence: str = "daily",
-    ) -> MonitorTopicRow:
+        limit: int = 50,
+    ) -> MonitorTopicRow | None:
+        """The new topic, or None when the user has one by that name (results are stored by
+        name, so a second would overwrite the first's) or already has `limit` of them."""
         topic_id = MonitorTopicRow.new_id()
         now = datetime.now(UTC).isoformat()
         with self._cursor() as cur:
+            # One at a time per user, so two requests can't both find the name free.
+            cur.execute("SELECT 1 FROM users WHERE id = %s FOR NO KEY UPDATE", (user_id,))
+            cur.execute("SELECT count(*) AS n, count(*) FILTER (WHERE lower(trim(name)) = lower(trim(%s))) AS same "
+                        "FROM monitor_topics WHERE user_id = %s", (name, user_id))
+            have = cur.fetchone()
+            if have["same"] or have["n"] >= limit:
+                return None
             cur.execute(
                 """INSERT INTO monitor_topics
                    (id, user_id, name, keywords, sources, is_active, created_at, cadence)
