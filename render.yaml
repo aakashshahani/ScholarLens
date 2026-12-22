@@ -1,0 +1,29 @@
+# The API's settings on Render, written down. The live service was made by hand in the dashboard
+# and does not read this file until someone links it as a Blueprint: Dashboard > New > Blueprint,
+# then choose to adopt the existing service. `name` must match that service first, or Render makes
+# a second one.
+services:
+  - type: web
+    name: scholarlens
+    runtime: python          # version from .python-version
+    plan: free               # one instance, sleeps after 15 idle minutes, no outgoing mail
+    branch: main
+    autoDeployTrigger: checksPass   # wait for CI
+    buildCommand: pip install -r requirements.txt
+    # Render sends SIGTERM and waits 30 seconds, so requests get 25 to finish.
+    startCommand: >-
+      uvicorn api:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips="*" --timeout-graceful-shutdown 25
+    healthCheckPath: /health # not /api/ready: failing this restarts the service
+    envVars:
+      - { key: ENV, value: production }
+      - { key: COOKIE_SECURE, value: "true" }
+      - { key: COOKIE_SAMESITE, value: none }
+      - { key: FRONTEND_ORIGIN, value: "https://scholarlens-research.vercel.app" }
+      - { key: ENABLE_INPROCESS_MONITOR, value: "true" }
+      # SERVER_PAID_APIS is left out on purpose: unset means nothing is bought.
+      # Secrets: set in the dashboard, never here.
+      - { key: DATABASE_URL, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }
+      - { key: VOYAGE_API_KEY, sync: false }
+      - { key: FERNET_KEY, sync: false }

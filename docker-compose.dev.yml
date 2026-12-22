@@ -1,0 +1,13 @@
+# A local database for development, so nothing you try touches real accounts:
+#   docker compose -f docker-compose.dev.yml up -d
+# .env.example already points at it. The app creates its tables when it starts.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: scholarlens
+    ports: ["127.0.0.1:55433:5432"]
+    volumes: ["scholarlens-dev:/var/lib/postgresql/data"]
+volumes:
+  scholarlens-dev:
