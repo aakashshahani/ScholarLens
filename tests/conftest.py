@@ -68,7 +68,7 @@ TABLES = [
     "hypothesis_feedback", "followed_authors", "monitor_results", "paper_tags",
     "monitor_topics", "sessions", "clusters", "hypothesis_runs", "hypothesis_cache",
     "relationships", "claims", "analysis_results", "chunks", "embeddings", "papers", "users",
-    "llm_usage", "background_jobs",
+    "llm_usage", "background_jobs", "shared_reports",
 ]
 
 

@@ -190,7 +190,7 @@ def test_only_the_metered_module_calls_the_model():
     root = Path(__file__).resolve().parent.parent
     offenders = [
         str(p.relative_to(root))
-        for folder in ("agents", "utils", "jobs", "eval")
+        for folder in ("agents", "utils", "jobs", "eval", "routes", "db")
         for p in (root / folder).rglob("*.py")
         if p.name != "llm.py" and "messages.create(" in p.read_text(encoding="utf-8")
     ]
