@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DigestStatus } from "@/components/digest-status";
 import { api, errorText, type UserSettings } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader, Card, SectionLabel } from "@/components/ui";
@@ -151,8 +152,8 @@ export default function SettingsPage() {
     await refresh(); await load();
   }
 
-  async function saveDigestEmail() {
-    const val = digestEmail.trim() || null;
+  async function saveDigestEmail(value = digestEmail) {
+    const val = value.trim(); // "" turns digests off; null would mean "leave it as it is"
     // Validate before saving so a malformed address can't silently disable digests.
     if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
       setDigestError("Enter a valid email address.");
@@ -303,8 +304,8 @@ export default function SettingsPage() {
         <SectionLabel>Daily digest email</SectionLabel>
         <p className="text-[13px] text-[var(--text-2)] mb-3 leading-[1.5]">
           Get a daily email when the research monitor finds new relevant papers.
-          Digests go to your account email: enter it to turn them on, leave blank to turn them off.
-          The scheduler runs every day at 09:00 UTC.
+          Digests go to your account email: enter it to turn them on, leave blank to turn them off.{" "}
+          <DigestStatus>The scheduler runs every day at 09:00 UTC.</DigestStatus>
         </p>
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -317,12 +318,12 @@ export default function SettingsPage() {
               className={`${inputCls} pl-9`}
             />
           </div>
-          <button onClick={saveDigestEmail} className={primaryBtn}>
+          <button onClick={() => saveDigestEmail()} className={primaryBtn}>
             {digestSaved ? "Saved" : "Save"}
           </button>
           {digestEmail && (
             <button
-              onClick={() => { setDigestEmail(""); saveDigestEmail(); }}
+              onClick={() => { setDigestEmail(""); saveDigestEmail(""); }}
               className={ghostBtn}
               style={{ color: "var(--contra)", borderColor: "var(--contra-line)" }}
             >

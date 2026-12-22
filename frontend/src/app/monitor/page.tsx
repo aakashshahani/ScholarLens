@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DigestStatus } from "@/components/digest-status";
 import { api, errorText, waitForJob, isAbortError, MonitorDigest, MonitorTopic, CitationGroup, AuthorGroup, AlertPaper } from "@/lib/api";
 import { PageHeader, Card, EmptyState, Spinner, PrimaryButton, SectionLabel } from "@/components/ui";
 import { Radar, Plus, X, ExternalLink, AlertCircle, CheckCircle2, Clock, BookPlus, Loader2, Quote, Users } from "lucide-react";
@@ -332,7 +333,7 @@ export default function MonitorPage() {
           {/* Add topic */}
           <Card className="mb-4">
             <SectionLabel>Add a topic to watch</SectionLabel>
-            <div className="grid grid-cols-[1fr_2fr_auto] gap-2 mb-1">
+            <div className="grid sm:grid-cols-[1fr_2fr_auto] gap-2 mb-1">
               <input value={topicName} onChange={(e) => setTopicName(e.target.value)}
                 placeholder="Topic name (e.g. LLM Negotiation)"
                 className="bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)]" />
@@ -388,9 +389,11 @@ export default function MonitorPage() {
           )}
 
           <div className="mb-4 px-1 text-[12px] text-[var(--text-3)]">
-            Daily digests are sent to the email set in{" "}
-            <a href="/settings" className="text-[var(--gen)] hover:underline">Settings</a>.
-            The scheduler runs automatically every day at 09:00 UTC.
+            <DigestStatus>
+              Daily digests are sent to the email set in{" "}
+              <a href="/settings" className="text-[var(--gen)] hover:underline">Settings</a>.
+              The scheduler runs automatically every day at 09:00 UTC.
+            </DigestStatus>
           </div>
 
           <PrimaryButton onClick={runScan} disabled={loading || savedTopics.length === 0}>

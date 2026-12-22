@@ -495,6 +495,8 @@ export async function waitForJob<T>(
 
 export const api = {
   health: () => apiFetch<HealthStatus>("/api/health"),
+  /** Why this server can't email digests, or null if it can. */
+  digestEmailProblem: () => apiFetch<{ problem: string | null }>("/api/monitor/email").then((r) => r.problem),
 
   // ── Auth ──────────────────────────────────────────────────
   register: async (email: string, password: string) => {
