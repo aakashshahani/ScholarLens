@@ -31,7 +31,7 @@ The model does four things: extracts claims from a paper, judges a pair of claim
 | Contradiction judge, 30 negotiation pairs | macro-F1 0.788, Cohen's kappa 0.683 | `eval/run_eval.py`. In-sample: the prompt was tuned on these pairs over four iterations |
 | Search reranker, 25 graded queries with hard negatives | nDCG@5 0.959 to 0.982, MRR 0.980 to 1.000 | `eval/rerank_eval.py` |
 | Embedding choice | MiniLM kept over BGE on class separation (+0.274 vs +0.141) | measured during development, before the move to Voyage |
-| Tests | 150 passing against a real Postgres with pgvector, paid APIs faked | `pytest`, run in CI on every push |
+| Tests | 163 passing against a real Postgres with pgvector, paid APIs faked | `pytest`, run in CI on every push |
 
 ## Not measured
 

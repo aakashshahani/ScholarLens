@@ -1,6 +1,6 @@
 # ADR 1: Look for a running job and start one under one lock
 
-**Status:** accepted, December 2026
+**Status:** replaced by [ADR 3](0003-jobs-in-postgres.md), December 2026
 
 ## Context
 
