@@ -21,6 +21,7 @@ Design notes:
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 # Study-design tiers, strongest first. The first pattern that matches wins, so
 # more specific / stronger designs are listed above weaker ones.
@@ -78,6 +79,7 @@ def _label(score: float) -> str:
     return "weak"
 
 
+@lru_cache(maxsize=20_000)  # pure, and the conflicts page scores every claim on every load
 def score_claim(text: str, *, evidence: str | None = None, conditions: str | None = None) -> EvidenceStrength:
     """Score how strongly a claim is empirically supported, from its own stated
     cues. `evidence` / `conditions` are the optional extracted fields; when
