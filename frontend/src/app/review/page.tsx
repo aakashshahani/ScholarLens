@@ -74,7 +74,7 @@ export default function ReviewPage() {
           {waiting === null ? (!error && <Spinner label="Loading a pair" />) : !pair ? (
             <EmptyState icon={<Scale size={20} />} title="No pairs waiting"
               hint={score?.blind.n ? "You have labeled every pair. New scans add more." : "Pairs appear here after a contradiction scan."}
-              action={<Link href="/contradictions" className="text-[13px] text-[var(--gen)] font-medium">Open the conflict map</Link>} />
+              action={<Link href="/contradictions" className="text-[13px] text-[var(--gen-text)] font-medium">Open contradictions</Link>} />
           ) : (
             <Card>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><ClaimSide side={pair.claim_a} /><ClaimSide side={pair.claim_b} /></div>

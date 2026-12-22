@@ -74,7 +74,7 @@ export function SharePanel() {
           Include my notes
         </label>
         <button type="submit" disabled={busy || !title.trim()}
-          className="flex items-center gap-2 py-2 px-4 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40">
+          className="flex items-center gap-2 py-2 px-4 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40">
           <Share2 size={14} /> Create link
         </button>
       </form>

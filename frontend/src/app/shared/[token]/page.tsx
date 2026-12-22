@@ -79,7 +79,7 @@ export default function SharedReportPage() {
               const href = paperLink(p);
               return (
                 <li key={i} className="text-[13px] text-[var(--text-2)] leading-[1.55] break-words">
-                  {href ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--gen)] hover:underline">{p.title}</a> : <span className="text-[var(--text-1)]">{p.title}</span>}
+                  {href ? <a href={href} target="_blank" rel="noreferrer" className="text-[var(--gen-text)] hover:underline">{p.title}</a> : <span className="text-[var(--text-1)]">{p.title}</span>}
                   {p.authors.length > 0 && <>. {p.authors.slice(0, 3).join(", ")}{p.authors.length > 3 ? " and others" : ""}</>}{p.year ? `, ${p.year}` : ""}
                 </li>
               );
