@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, waitForJob, isAbortError, Paper, ContradictionResult, EvidenceStrength } from "@/lib/api";
+import Link from "next/link";
+import { api, errorText, waitForJob, isAbortError, Paper, ContradictionResult, EvidenceStrength, Verdict } from "@/lib/api";
 import { PageHeader, Card, EmptyState, Spinner, PrimaryButton, Claim, REL } from "@/components/ui";
-import { Zap, Settings2, AlertCircle, Download, ThumbsUp, ThumbsDown, Flag } from "lucide-react";
+import { SharePanel } from "@/components/share-panel";
+import { Zap, Settings2, AlertCircle, Download, Flag, Share2, Scale } from "lucide-react";
 import { cache } from "@/lib/cache";
 import { downloadBlob } from "@/lib/download";
 
@@ -118,14 +120,8 @@ export default function ContradictionsPage() {
   const [selected, setSelected] = useState<ContradictionResult | null>(() => firstReal(cachedResults()));
   const [showConfig, setShowConfig] = useState(false);
   const [libraryChanged, setLibraryChanged] = useState(false);
-  const [feedbacks, setFeedbacks] = useState<Record<string, "agree" | "disagree" | "flag">>({});
-  // Seed votes from the server's saved verdicts (they used to vanish on reload).
-  const rememberFeedback = (rows: ContradictionResult[]) =>
-    setFeedbacks((f) => {
-      const next = { ...f };
-      rows.forEach((r) => { if (r.user_feedback) next[r.id] = r.user_feedback; });
-      return next;
-    });
+  const [showShare, setShowShare] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.listPapers().then((p) => { setPapers(p); cache.write("papers", p); }).catch(() => {});
@@ -143,7 +139,6 @@ export default function ContradictionsPage() {
           // The server is the truth even when it says "none": an empty list
           // (papers deleted since) must replace a cache that still names them.
           setResults(full);
-          rememberFeedback(full);
           cache.write("contradictions", full);
           if (full.length > 0) {
             setSelected((prev) => (prev && full.some((r) => r.id === prev.id) ? prev : firstReal(full)));
@@ -183,11 +178,17 @@ export default function ContradictionsPage() {
     }
   };
 
-  const handleFeedback = async (relId: string, verdict: "agree" | "disagree" | "flag") => {
-    try {
-      await api.contradictionFeedback(relId, verdict);
-      setFeedbacks((f) => ({ ...f, [relId]: verdict }));
-    } catch { /* ignore */ }
+  // What the owner said about one pair, kept with the pair itself.
+  const applyReview = (relId: string, patch: Partial<ContradictionResult>) => {
+    const merge = (r: ContradictionResult) => (r.id === relId ? { ...r, ...patch } : r);
+    setResults((rows) => { const next = rows.map(merge); cache.write("contradictions", next); return next; });
+    setSelected((s) => s && merge(s));
+  };
+
+  const select = (r: ContradictionResult) => {
+    setSelected(r);
+    // One column on a narrow screen: the panel is above the list, so go to it.
+    if (window.innerWidth < 1024) requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: "start" }));
   };
 
   const runScan = async () => {
@@ -217,7 +218,6 @@ export default function ContradictionsPage() {
         }).catch(() => {}),
       ]);
       setResults(full);
-      rememberFeedback(full);
       cache.write("contradictions", full);
       setShowConfig(false);
       setSelected(firstReal(full));
@@ -265,7 +265,18 @@ export default function ContradictionsPage() {
         title="Conflict map"
         subtitle="Where your papers disagree — claim against claim."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {results.length > 0 && (
+              <>
+                <Link href="/review" className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[12.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
+                  <Scale size={14} /> Test the judge
+                </Link>
+                <button onClick={() => setShowShare((s) => !s)} aria-expanded={showShare}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[12.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
+                  <Share2 size={14} /> Share
+                </button>
+              </>
+            )}
             {results.length > 0 && (
               <button onClick={() => handleExport("markdown")}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[12.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
@@ -279,6 +290,8 @@ export default function ContradictionsPage() {
           </div>
         }
       />
+
+      {showShare && <SharePanel />}
 
       {papers.length < 2 ? (
         <EmptyState icon={<Zap size={20} />} title="Need at least 2 papers" hint="Add more papers to surface conflicts." />
@@ -395,14 +408,14 @@ export default function ContradictionsPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-[1fr_340px] gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4">
                 <div className="space-y-3">
                   {filtered.length === 0 ? (
                     <div className="text-[13px] text-[var(--text-3)] text-center py-8">No results match the current filters.</div>
                   ) : filtered.map((r) => {
                     const isSel = selected?.id === r.id;
                     return (
-                      <button key={r.id} onClick={() => setSelected(r)}
+                      <button key={r.id} onClick={() => select(r)}
                         className={`w-full text-left bg-[var(--surface-2)] border rounded-[var(--r-lg)] p-4 t-all ${isSel ? "border-[var(--line-3)]" : "border-[var(--line)] hover:border-[var(--line-2)]"}`}
                         style={isSel ? { boxShadow: `0 0 24px -10px ${(REL[r.relationship] ?? REL["unrelated"]).c}` } : {}}>
                         <TensionPair r={r} />
@@ -410,11 +423,9 @@ export default function ContradictionsPage() {
                     );
                   })}
                 </div>
-                <div className="sticky top-6 self-start">
+                <div ref={panelRef} className="max-lg:order-first scroll-mt-16 lg:sticky lg:top-6 self-start min-w-0">
                   {selected ? (
-                    <Adjudication r={selected}
-                      feedback={feedbacks[selected.id] || null}
-                      onFeedback={(v) => handleFeedback(selected.id, v)} />
+                    <Adjudication key={selected.id} r={selected} onReview={(patch) => applyReview(selected.id, patch)} />
                   ) : (
                     <Card><div className="text-[13px] text-[var(--text-3)] text-center py-8">Select a pair to see the model&apos;s reasoning.</div></Card>
                   )}
@@ -437,6 +448,9 @@ function TensionPair({ r }: { r: ContradictionResult }) {
           <span className="w-[5px] h-[5px] rounded-full" style={{ background: s.c }} />{r.relationship}
         </span>
         <span className="text-[10px] text-[var(--text-4)] uppercase tracking-wider">{r.category}</span>
+        {r.user_label && r.user_label !== r.relationship && (
+          <span className="text-[10px]" style={{ color: REL[r.user_label].c }}>you: {r.user_label}</span>
+        )}
         <span className="ml-auto mono text-[10px] text-[var(--text-4)]">{r.similarity ? `sim ${r.similarity.toFixed(2)}` : ""}</span>
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] gap-3 items-center">
@@ -462,11 +476,7 @@ function TensionPair({ r }: { r: ContradictionResult }) {
   );
 }
 
-function Adjudication({ r, feedback, onFeedback }: {
-  r: ContradictionResult;
-  feedback: "agree" | "disagree" | "flag" | null;
-  onFeedback: (verdict: "agree" | "disagree" | "flag") => void;
-}) {
+function Adjudication({ r, onReview }: { r: ContradictionResult; onReview: (patch: Partial<ContradictionResult>) => void }) {
   const s = REL[r.relationship] ?? REL["unrelated"];
   const stronger = r.stronger_evidence === "paper_a" ? r.claim_a.paper_title
     : r.stronger_evidence === "paper_b" ? r.claim_b.paper_title : null;
@@ -553,31 +563,68 @@ function Adjudication({ r, feedback, onFeedback }: {
       <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2">Why this conflict exists</div>
       <MarkdownAnswer text={r.explanation || ""} />
 
-      {/* Feedback row */}
-      <div className="mt-4 pt-4 border-t border-[var(--line)]">
-        <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-1.5">Is this conflict real?</div>
-        <div className="flex items-center gap-2 mb-2">
-          {([
-            { v: "agree"    as const, icon: <ThumbsUp size={12} />,   label: "Yes, real",  active: "bg-[var(--support-dim)] text-[var(--support)] border-[var(--support-line)]" },
-            { v: "disagree" as const, icon: <ThumbsDown size={12} />, label: "Mislabeled", active: "bg-[var(--contra-dim)] text-[var(--contra)] border-[var(--contra-line)]" },
-            { v: "flag"     as const, icon: <Flag size={12} />,       label: "Needs review", active: "bg-[var(--nuance-dim)] text-[var(--nuance)] border-[var(--nuance-line)]" },
-          ]).map(({ v, icon, label, active }) => (
-            <button key={v} onClick={() => onFeedback(v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--r-md)] text-[11.5px] border t-all ${
-                feedback === v ? active : "bg-[var(--surface-1)] text-[var(--text-3)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"
-              }`}>
-              {icon} {label}
-            </button>
-          ))}
-        </div>
-        <div className="text-[10.5px] text-[var(--text-4)]">
-          {feedback === "disagree"
-            ? "Marked mislabeled — excluded from hypothesis generation."
-            : feedback
-            ? "Verdict recorded — informs future hypothesis generation."
-            : "Marking as mislabeled removes it from hypothesis generation."}
-        </div>
-      </div>
+      <YourVerdict r={r} onReview={onReview} />
     </Card>
+  );
+}
+
+/** The owner's own label and note. Picking the judge's label agrees with it; any other corrects it. */
+function YourVerdict({ r, onReview }: { r: ContradictionResult; onReview: (patch: Partial<ContradictionResult>) => void }) {
+  const [note, setNote] = useState(r.user_note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = r.user_label ?? null;
+
+  const run = async (work: () => Promise<Partial<ContradictionResult>>) => {
+    setBusy(true); setError("");
+    try { onReview(await work()); } catch (e) { setError(errorText(e, "That wasn't saved. Try again.")); }
+    setBusy(false);
+  };
+  const save = (next: Verdict | null) => run(async () => {
+    const { user_label, user_note, user_feedback } = await api.saveReview(r.id, next, note);
+    if (!next) setNote("");
+    return { user_label, user_note, user_feedback };
+  });
+  const flag = () => run(async () => {
+    await api.contradictionFeedback(r.id, "flag");
+    return { user_label: null, user_feedback: "flag" };
+  });
+  const chip = "px-2.5 py-1.5 rounded-[var(--r-md)] text-[11.5px] border t-all disabled:opacity-50";
+  const off = "bg-[var(--surface-1)] text-[var(--text-3)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]";
+
+  return (
+    <div className="mt-4 pt-4 border-t border-[var(--line)]">
+      <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-1.5">What do you say it is?</div>
+      <div className="flex flex-wrap gap-1.5 mb-2">
+        {(["contradiction", "nuance", "support", "unrelated"] as const).map((v) => (
+          <button key={v} onClick={() => save(v)} disabled={busy} aria-pressed={label === v} className={`${chip} ${label === v ? "" : off}`}
+            style={label === v ? { background: REL[v].dim, color: REL[v].c, borderColor: REL[v].line } : undefined}>
+            {REL[v].label}
+          </button>
+        ))}
+        <button onClick={flag} disabled={busy} aria-pressed={r.user_feedback === "flag"}
+          className={`${chip} flex items-center gap-1.5 ${r.user_feedback === "flag" ? "bg-[var(--nuance-dim)] text-[var(--nuance)] border-[var(--nuance-line)]" : off}`}>
+          <Flag size={12} /> Not sure
+        </button>
+      </div>
+      {label && (
+        <>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} aria-label="Your note" placeholder="Why? (optional)"
+            className="w-full bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] px-2.5 py-2 text-[12px] text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none focus:border-[var(--gen-line)]" />
+          <div className="flex items-center gap-3 mt-1 mb-2 text-[11.5px]">
+            <button onClick={() => save(label)} disabled={busy || note.trim() === (r.user_note ?? "")} className="text-[var(--gen)] font-medium disabled:opacity-40">Save note</button>
+            <button onClick={() => save(null)} disabled={busy} className="text-[var(--text-3)] hover:text-[var(--text-1)]">Clear my verdict</button>
+          </div>
+        </>
+      )}
+      {error && <div role="alert" className="text-[11.5px] text-[var(--contra)] mb-1.5">{error}</div>}
+      <div className="text-[10.5px] text-[var(--text-4)]">
+        {r.user_feedback === "agree" ? "You agree with the judge."
+          : r.user_feedback === "disagree" && label ? "You corrected the judge. Reports and exports show your label, and this pair is left out of hypotheses."
+          : r.user_feedback === "disagree" ? "You marked this as mislabeled, so it is left out of hypotheses and reports. Pick what it should be."
+          : r.user_feedback === "flag" ? "Left out of shared reports until you decide."
+          : "Pick the judge's own label to agree with it, or another to correct it."}
+      </div>
+    </div>
   );
 }

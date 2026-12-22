@@ -111,6 +111,8 @@ export interface ContradictionResult {
   similarity?: number;
   // The owner's saved verdict on this relationship, if any.
   user_feedback?: "agree" | "disagree" | "flag" | null;
+  user_label?: Verdict | null;
+  user_note?: string | null;
   claim_a: { paper_id: string; paper_title: string; text: string; confidence: string; evidence_strength?: EvidenceStrength };
   claim_b: { paper_id: string; paper_title: string; text: string; confidence: string; evidence_strength?: EvidenceStrength };
   created_at: string;
@@ -381,6 +383,42 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   // 204 / empty-body responses
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+/** GET a file, signed in. */
+async function apiDownload(path: string): Promise<Blob> {
+  const token = await getAuthToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new ApiError(res.status, errorMessage(await res.json().catch(() => ({})), res));
+  return res.blob();
+}
+
+export type Verdict = "contradiction" | "nuance" | "support" | "unrelated";
+
+/** One side of a pair, as the review page and a shared report show it. */
+export interface PairSide {
+  paper_title: string; text: string; conditions: string | null; quote: string | null; quote_verified: boolean | null;
+}
+export interface ReviewPair { id: string; claim_a: PairSide; claim_b: PairSide }
+export interface ReviewAnswer { yours: Verdict; judge: Verdict; category: string | null; explanation: string | null; agreed: boolean }
+export interface JudgeScore {
+  blind: {
+    n: number; agreed: number; range: [number, number] | null; kappa: number | null;
+    by_verdict: { verdict: Verdict; n: number; agreed: number }[];
+  };
+  seen_first: { n: number; agreed: number; range: [number, number] | null };
+}
+export interface ReportLink { id: string; token: string; title: string; created_at: string }
+export interface SharedReport {
+  title: string; created_at: string; left_out: number;
+  papers: { title: string; authors: string[]; year: number | null; doi: string | null; arxiv_id: string | null }[];
+  pairs: {
+    relationship: Verdict; reviewed: boolean; corrected: boolean; explanation: string | null; resolution: string | null;
+    note: string | null; claim_a: PairSide; claim_b: PairSide;
+  }[];
 }
 
 export const PAPER_PAGE_SIZE = 200;
@@ -784,6 +822,39 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ verdict }),
     }),
+
+  // The owner's own label for a pair; null clears it.
+  saveReview: (relId: string, label: Verdict | null, note: string) =>
+    apiFetch<{ id: string; user_label: Verdict | null; user_note: string | null; user_feedback: "agree" | "disagree" | null }>(
+      `/api/contradictions/${relId}/review`, { method: "PUT", body: JSON.stringify({ label, note }) }),
+
+  // ── Blind review of the judge ─────────────────────────────
+  nextReview: () => apiFetch<{ waiting: number; pair: ReviewPair | null }>("/api/review/next"),
+  answerReview: (relId: string, label: Verdict) =>
+    apiFetch<ReviewAnswer>(`/api/review/${relId}`, { method: "POST", body: JSON.stringify({ label }) }),
+  judgeScore: () => apiFetch<JudgeScore>("/api/review/score"),
+
+  // ── Shared reports ────────────────────────────────────────
+  listReports: () => apiFetch<ReportLink[]>("/api/reports"),
+  createReport: (r: { title: string; onlyReviewed: boolean; includeNotes: boolean }) =>
+    apiFetch<ReportLink>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify({ title: r.title, only_reviewed: r.onlyReviewed, include_notes: r.includeNotes }),
+    }),
+  deleteReport: (id: string) => apiFetch<{ deleted: boolean }>(`/api/reports/${id}`, { method: "DELETE" }),
+  /** Public: sends no session, so the page looks the same to everyone. */
+  sharedReport: async (token: string): Promise<SharedReport> => {
+    const res = await fetch(`${API_BASE}/api/shared/${encodeURIComponent(token)}`, { credentials: "omit" });
+    if (!res.ok) throw new ApiError(res.status, errorMessage(await res.json().catch(() => ({})), res));
+    return res.json();
+  },
+
+  // ── Whole library, account ────────────────────────────────
+  libraryCitations: (format: "bibtex" | "ris") => apiDownload(`/api/library/citations?format=${format}`),
+  libraryClaims: () => apiDownload("/api/library/claims"),
+  exportAccount: () => apiDownload("/api/account/export"),
+  deleteAccount: (email: string, password: string) =>
+    apiFetch<{ deleted: boolean }>("/api/account/delete", { method: "POST", body: JSON.stringify({ email, password }) }),
 
   // ── Export reports ────────────────────────────────────────
   exportContradictions: async (format: "markdown" | "json" = "markdown") => {

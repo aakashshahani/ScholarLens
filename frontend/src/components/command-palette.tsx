@@ -22,6 +22,7 @@ const COMMANDS: Cmd[] = [
   { id: "lib", label: "Go to Library", hint: "The corpus", icon: Library, action: (r) => r.push("/library") },
   { id: "search", label: "Search your library", hint: "Search & answer", icon: Search, action: (r) => r.push("/search"), keywords: "ask question find passage answer rag" },
   { id: "graph", label: "Open Knowledge Graph", hint: "Claim field", icon: Network, action: (r) => r.push("/graph"), keywords: "map network nodes clusters" },
+  { id: "review", label: "Test the Judge", hint: "Blind review", icon: Zap, action: (r) => r.push("/review"), keywords: "review label agreement verdict" },
   { id: "contra", label: "Run Contradiction Scan", hint: "Conflict map", icon: Zap, action: (r) => r.push("/contradictions"), keywords: "conflict tension" },
   { id: "hypo", label: "Generate Hypotheses", hint: "Generative bench", icon: FlaskConical, action: (r) => r.push("/hypotheses"), keywords: "ideas research questions" },
   { id: "monitor", label: "Open Research Monitor", hint: "Watch the literature", icon: Radar, action: (r) => r.push("/monitor"), keywords: "arxiv alerts new papers" },
