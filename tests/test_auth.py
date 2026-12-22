@@ -3,6 +3,7 @@
 from conftest import column, scalar
 
 import api
+from server import services
 
 PW = "correct horse battery"
 
@@ -65,7 +66,7 @@ def test_logout_revokes_the_session_server_side(client):
 
 def test_expired_sessions_are_refused_and_deleted(client):
     token = client.post("/api/auth/register", json={"email": "g@example.com", "password": PW}).json()["session_token"]
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE sessions SET expires_at = '2000-01-01T00:00:00+00:00'")
     client.cookies.clear()
     r = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
@@ -96,7 +97,7 @@ def test_unknown_models_are_refused(alice):
 def test_opus_is_never_run_on_the_server_key(alice):
     import auth
     alice.put("/api/settings", json={"model": "claude-opus-4-8"})
-    user = api.db.get_user_by_email("alice@example.com")
+    user = services.db.get_user_by_email("alice@example.com")
     assert auth.resolve_user_model(user) == api.settings.anthropic_model
 
 
@@ -144,9 +145,9 @@ def test_a_stored_third_party_digest_email_still_mails_the_account(alice, monkey
     digest goes to the account email regardless."""
     sent = {}
     alice.post("/api/monitor/topics", json={"name": "Graphs", "keywords": ["graph"], "sources": ["arxiv"]})
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE users SET digest_email = 'victim@example.com' WHERE email = 'alice@example.com'")
-    monkeypatch.setattr(api.monitor, "run_full_scan",
+    monkeypatch.setattr(services.monitor, "run_full_scan",
                         lambda **k: (sent.update(k), ([], True, None, []))[1])
     r = alice.post("/api/monitor/test-digest")
     assert r.status_code == 200, r.text

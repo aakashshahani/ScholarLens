@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import api
 import auth
+from server import services
 
 
 @pytest.fixture
@@ -21,8 +22,8 @@ def demo_library(alice):
     deadline = time.time() + 20
     while time.time() < deadline and not alice.get(f"/api/papers/{paper['id']}/status").json().get("complete"):
         time.sleep(0.2)
-    demo = api.db.create_user(api.settings.demo_email, auth.hash_password("unused-random-password"))
-    with api.db._cursor() as cur:
+    demo = services.db.create_user(api.settings.demo_email, auth.hash_password("unused-random-password"))
+    with services.db._cursor() as cur:
         cur.execute("UPDATE papers SET user_id = %s WHERE id = %s", (demo.id, paper["id"]))
     return paper
 

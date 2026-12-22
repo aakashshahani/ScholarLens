@@ -9,7 +9,8 @@ import pytest
 from conftest import column
 from fastapi import HTTPException
 
-import api
+from routes import contradictions
+from server import access, background, middleware
 from utils import llm as metered
 
 HAIKU = {"model": "claude-haiku-4-5", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]}
@@ -28,7 +29,7 @@ def test_identical_simultaneous_requests_start_one_job():
             prepared.append(1)
             time.sleep(0.05)  # resolving the key and metering are database calls
             return "ready"
-        return api._start_job("u1", "ask", "same", prepare)
+        return background.start_job("u1", "ask", "same", prepare)
 
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(request, range(8)))
@@ -38,28 +39,28 @@ def test_identical_simultaneous_requests_start_one_job():
 
 
 def test_a_different_request_while_one_runs_is_a_409():
-    api._start_job("u1", "ask", "first")
+    background.start_job("u1", "ask", "first")
     with pytest.raises(HTTPException) as e:
-        api._start_job("u1", "ask", "second")
+        background.start_job("u1", "ask", "second")
     assert e.value.status_code == 409
-    assert api._start_job("u2", "ask", "second")[1]  # another user is not affected
+    assert background.start_job("u2", "ask", "second")[1]  # another user is not affected
 
 
 def test_a_refused_start_leaves_nothing_running():
     def refuse():
         raise HTTPException(status_code=402, detail="No free actions left.")
     with pytest.raises(HTTPException):
-        api._start_job("u1", "ask", "f", refuse)
+        background.start_job("u1", "ask", "f", refuse)
     assert column("SELECT status FROM background_jobs") == ["error"]
-    _, created, _ = api._start_job("u1", "ask", "f")
+    _, created, _ = background.start_job("u1", "ask", "f")
     assert created
 
 
 def test_the_scan_endpoint_attaches_a_repeat_to_the_running_job(alice, monkeypatch):
-    monkeypatch.setattr(api, "_scope_ids", lambda user, ids: ["p1"])
-    monkeypatch.setattr(api, "_contradiction_bg", lambda *a, **k: None)  # stays "running"
+    monkeypatch.setattr(access, "scope_ids", lambda user, ids: ["p1"])
+    monkeypatch.setattr(contradictions, "contradiction_bg", lambda *a, **k: None)  # stays "running"
     metered_calls = []
-    monkeypatch.setattr(api, "_resolve_model_and_meter", lambda user: metered_calls.append(1) or "m")
+    monkeypatch.setattr(access, "resolve_model_and_meter", lambda user: metered_calls.append(1) or "m")
     first, second = (alice.post("/api/contradictions", json={}).json() for _ in range(2))
     assert first["job_id"] == second["job_id"]
     assert len(metered_calls) == 1
@@ -144,7 +145,7 @@ def _chunks(total: int):
 
 
 def test_a_chunked_body_over_the_limit_is_refused(alice, monkeypatch):
-    monkeypatch.setattr(api, "_MAX_JSON_BODY", 200_000)
+    monkeypatch.setattr(middleware, "MAX_JSON_BODY", 200_000)
     r = alice.post("/api/contradictions", content=_chunks(1_000_000),
                    headers={"Content-Type": "application/json"})
     assert r.status_code == 413
@@ -158,7 +159,7 @@ def test_a_chunked_body_under_the_limit_still_works(alice):
 
 def test_reading_stops_at_the_limit(monkeypatch):
     """The point of the cap is memory: the rest of the body is never pulled in."""
-    monkeypatch.setattr(api, "_MAX_JSON_BODY", 200_000)
+    monkeypatch.setattr(middleware, "MAX_JSON_BODY", 200_000)
     seen, sent = [], []
 
     async def app(scope, receive, send):
@@ -171,6 +172,6 @@ def test_reading_stops_at_the_limit(monkeypatch):
     async def send(message):
         sent.append(message)
 
-    anyio.run(api._BodySizeLimit(app), {"type": "http", "path": "/api/ask", "headers": []}, receive, send)
+    anyio.run(middleware.BodySizeLimit(app), {"type": "http", "path": "/api/ask", "headers": []}, receive, send)
     assert sum(seen) <= 200_000
     assert sent[0]["status"] == 413

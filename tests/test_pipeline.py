@@ -8,7 +8,8 @@ import httpx
 import pytest
 from fakes import make_pdf
 
-import api
+from routes import contradictions
+from server import caches, services
 
 
 def _upload(c, title, body, claim=None):
@@ -119,11 +120,10 @@ def test_deleting_a_paper_removes_its_claims_and_relationships(alice, two_papers
 def _claim_pair(two_papers):
     """Claim "zzz" (paper B) prompted as claim A, claim "aaa" (paper A) as claim B:
     the pair's order is the reverse of the stored claim_lo/claim_hi order."""
-    import api
     from agents.contradiction_agent import Claim, ClaimPair
     from db import StoredClaim
     a, b = two_papers
-    api.db.insert_claims([
+    services.db.insert_claims([
         StoredClaim(id="aaa", paper_id=a["id"], text="Sparse attention helps.", section="results"),
         StoredClaim(id="zzz", paper_id=b["id"], text="Sparse attention hurts.", section="results"),
     ])
@@ -135,17 +135,16 @@ def _claim_pair(two_papers):
 
 
 def test_stronger_evidence_stays_on_the_right_claim_when_the_pair_is_reversed(alice, two_papers, llm):
-    import api
     a, b = two_papers
     reversed_pair, sorted_pair = _claim_pair(two_papers)
-    agent = api.contradiction_agent
+    agent = services.contradiction_agent
     agent._judgment_cache.clear()
     llm.stronger_evidence = "paper_a"   # the judge prefers claim "zzz" (paper B)
 
     fresh = agent.judge_pair(reversed_pair)
     assert fresh.claim_a.id == "zzz" and fresh.stronger_evidence == "paper_a"
 
-    stored = api.db.get_relationship("aaa", "zzz")
+    stored = services.db.get_relationship("aaa", "zzz")
     assert (stored.claim_lo, stored.paper_a, stored.paper_b) == ("aaa", a["id"], b["id"])
     assert stored.stronger_evidence == "paper_b"
 
@@ -166,39 +165,37 @@ def test_stronger_evidence_stays_on_the_right_claim_when_the_pair_is_reversed(al
 def test_orientation_migration_fixes_old_backwards_rows(alice, two_papers):
     from conftest import scalar
 
-    import api
     from db.migrations.fix_relationship_orientation import migrate
     a, b = two_papers
     _claim_pair(two_papers)  # claims "aaa" (paper A) and "zzz" (paper B)
     # A row written before the fix: claims sorted, papers and verdict in judged order.
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("""INSERT INTO relationships (id, claim_lo, claim_hi, paper_a, paper_b, relationship,
                        stronger_evidence, created_at)
                        VALUES ('old', 'aaa', 'zzz', %s, %s, 'contradiction', 'paper_a', 'now')""",
                     (b["id"], a["id"]))
 
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         dry = migrate(cur)
     assert dry["misaligned"] == 1 and dry["updated"] == 0
     assert scalar("SELECT paper_a FROM relationships WHERE id = 'old'") == b["id"]
 
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         done = migrate(cur, apply=True)
     try:
         assert done["updated"] == 1
-        rel = api.db.get_relationship("aaa", "zzz")
+        rel = services.db.get_relationship("aaa", "zzz")
         assert (rel.paper_a, rel.paper_b, rel.stronger_evidence) == (a["id"], b["id"], "paper_b")
         assert scalar(f"SELECT paper_a FROM {done['backup']} WHERE id = 'old'") == b["id"]
-        with api.db._cursor() as cur:
+        with services.db._cursor() as cur:
             assert migrate(cur)["misaligned"] == 0   # a second run finds nothing
     finally:
-        with api.db._cursor() as cur:
+        with services.db._cursor() as cur:
             cur.execute(f"DROP TABLE IF EXISTS {done['backup']}")
 
 
 def test_a_running_job_is_reused_only_for_the_same_request(alice, two_papers, monkeypatch):
-    import api
-    monkeypatch.setattr(api, "_contradiction_bg", lambda *a, **k: None)  # the job stays "running"
+    monkeypatch.setattr(contradictions, "contradiction_bg", lambda *a, **k: None)  # the job stays "running"
     first = alice.post("/api/contradictions", json={"max_pairs": 10})
     assert first.status_code == 200 and first.json()["status"] == "running"
     again = alice.post("/api/contradictions", json={"max_pairs": 10})
@@ -208,17 +205,16 @@ def test_a_running_job_is_reused_only_for_the_same_request(alice, two_papers, mo
 
 
 def test_a_failed_analysis_is_reported_instead_of_polling_forever(alice, monkeypatch):
-    import api
 
     def boom(*a, **k):
         raise RuntimeError("model overloaded")
-    monkeypatch.setattr(api.agent, "analyze_paper", boom)
-    api._insight_cache["stale"] = "insights from before this paper"
+    monkeypatch.setattr(services.agent, "analyze_paper", boom)
+    caches.insight_cache["stale"] = "insights from before this paper"
     paper = _upload(alice, "A paper whose analysis fails", "Some body text about graphs.")
     status = alice.get(f"/api/papers/{paper['id']}/status").json()
     assert status["complete"] is False and status["failed"] is True
     assert "overloaded" not in status["error"]          # no raw exception text
-    assert "stale" not in api._insight_cache             # the insight feed is rebuilt
+    assert "stale" not in caches.insight_cache             # the insight feed is rebuilt
 
 
 def test_a_successful_analysis_is_not_failed(alice):
@@ -228,11 +224,10 @@ def test_a_successful_analysis_is_not_failed(alice):
 
 
 def test_a_scoped_scan_leaves_the_library_clusters_alone(alice, two_papers, monkeypatch):
-    import api
     third = _upload(alice, "A third paper on graphs", "Graph neural networks on molecules.")
     _wait_analyzed(alice, third["id"])
     calls = []
-    monkeypatch.setattr(api.contradiction_agent, "detect_clusters", lambda **k: calls.append(k["paper_ids"]))
+    monkeypatch.setattr(services.contradiction_agent, "detect_clusters", lambda **k: calls.append(k["paper_ids"]))
     a, b = two_papers
     _wait_job(alice, alice.post("/api/contradictions", json={"paper_ids": [a["id"], b["id"]]}).json()["job_id"])
     assert calls == []                                     # clusters not replaced from 2 of 3 papers
@@ -241,11 +236,10 @@ def test_a_scoped_scan_leaves_the_library_clusters_alone(alice, two_papers, monk
 
 
 def test_a_failed_job_does_not_return_the_raw_exception(alice, two_papers, monkeypatch):
-    import api
 
     def leak(*a, **k):
         raise RuntimeError("SELECT secret FROM users WHERE password_hash = 'x'")
-    monkeypatch.setattr(api.contradiction_agent, "run_contradiction_scan", leak)
+    monkeypatch.setattr(services.contradiction_agent, "run_contradiction_scan", leak)
     job = _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
     assert job["status"] == "error"
     assert "SELECT" not in str(job) and "secret" not in str(job)
@@ -264,7 +258,7 @@ def test_a_provider_outage_is_not_reported_as_no_conflicts(alice, two_papers, ll
         return kind, text
     monkeypatch.setattr(llm, "answer", down)
     # Claims may already be stored by the upload; start from papers nobody has read yet.
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("DELETE FROM claims")
     job = alice.post("/api/contradictions", json={}).json()["job_id"]
     failed = _wait_job(alice, job)

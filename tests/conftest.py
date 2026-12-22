@@ -62,6 +62,8 @@ voyageai.Client = lambda *a, **k: VOYAGE
 from fastapi.testclient import TestClient  # noqa: E402
 
 import api  # noqa: E402
+from routes import auth
+from server import caches, services
 from utils import llm as metered  # noqa: E402
 
 TABLES = [
@@ -73,7 +75,7 @@ TABLES = [
 
 
 def _truncate():
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
         existing = {r["tablename"] for r in cur.fetchall()}
         tables = [t for t in TABLES if t in existing]
@@ -82,14 +84,14 @@ def _truncate():
 
 def scalar(sql: str, params: tuple = ()):
     """First column of the first row (the app's cursors return dict rows)."""
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute(sql, params)
         row = cur.fetchone()
         return next(iter(row.values())) if row else None
 
 
 def column(sql: str, params: tuple = ()) -> list:
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute(sql, params)
         return [next(iter(r.values())) for r in cur.fetchall()]
 
@@ -100,12 +102,9 @@ def clean_state():
     LLM.calls.clear()
     metered._reserved_usd = metered._unlogged_usd = 0.0
     LLM.stronger_evidence = "neither"
-    api.limiter.reset()
-    api._demo_available_cache.update(value=False, checked=0.0)
-    for cache in ("_insight_cache", "_ask_cache"):
-        obj = getattr(api, cache, None)
-        if hasattr(obj, "clear"):
-            obj.clear()
+    services.limiter.reset()
+    auth.demo_available_cache.update(value=False, checked=0.0)
+    caches.invalidate_library_caches()
     yield
 
 

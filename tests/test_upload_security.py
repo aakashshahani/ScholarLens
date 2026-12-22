@@ -9,6 +9,8 @@ from fakes import make_pdf
 import api
 from agents import paper_import
 from config import UPLOAD_DIR
+from routes import papers
+from server import access, middleware
 
 
 def test_renamed_non_pdf_is_rejected(alice):
@@ -43,7 +45,7 @@ def test_traversal_filename_never_reaches_the_disk(alice):
     (None, "upload.pdf"),
 ])
 def test_display_names_are_sanitised(name, expected):
-    assert api._safe_display_name(name).endswith(expected)
+    assert papers.safe_display_name(name).endswith(expected)
 
 
 @pytest.mark.parametrize("host,addr", [
@@ -139,8 +141,8 @@ def test_an_oversized_body_is_refused_before_it_is_read(alice):
 
 def test_body_limits_leave_room_for_full_size_uploads():
     from config import settings
-    assert api._body_limit("/api/papers/upload") > settings.max_upload_bytes
-    assert api._body_limit("/api/papers/upload-batch") > api.MAX_BATCH_FILES * settings.max_upload_bytes
+    assert middleware.body_limit("/api/papers/upload") > settings.max_upload_bytes
+    assert middleware.body_limit("/api/papers/upload-batch") > middleware.MAX_BATCH_FILES * settings.max_upload_bytes
 
 
 def test_a_full_size_upload_is_not_refused_by_the_body_limit(alice, monkeypatch):
@@ -155,5 +157,5 @@ def test_a_full_size_upload_is_not_refused_by_the_body_limit(alice, monkeypatch)
 
 
 def test_scope_lists_are_bounded(alice):
-    r = alice.post("/api/contradictions", json={"paper_ids": [f"p{i}" for i in range(api.MAX_SCOPE_IDS + 1)]})
+    r = alice.post("/api/contradictions", json={"paper_ids": [f"p{i}" for i in range(access.MAX_SCOPE_IDS + 1)]})
     assert r.status_code == 422

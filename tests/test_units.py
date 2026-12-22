@@ -3,6 +3,7 @@
 import pytest
 
 from config import settings
+from utils import citations
 from utils.bm25_index import BM25Index
 from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm_json import parse_llm_json
@@ -265,10 +266,9 @@ def test_paper_search_cache_expires(monkeypatch):
 def test_bibtex_survives_blank_author_and_title():
     from types import SimpleNamespace
 
-    import api
     paper = SimpleNamespace(authors=["  "], year=2024, title="   ", doi=None, arxiv_id=None, abstract="",
                             source="upload", filename="x.pdf", id="p1")
-    assert "@" in api._format_bibtex(paper)
+    assert "@" in citations.format_bibtex(paper)
 
 
 # Headlines cut from the judge's explanation

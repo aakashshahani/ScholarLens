@@ -5,7 +5,7 @@ import httpx
 import pytest
 from test_pipeline import _wait_job
 
-import api
+from server import services
 from utils.vector_store import SearchResult
 
 FACT = "The effect vanished once the sample passed 412 participants."
@@ -16,7 +16,7 @@ def passage(monkeypatch):
     """One retrieved chunk of the usual size (about 2,000 characters), its key fact at the end."""
     text = "Background sentence about the study design. " * 44 + FACT
     result = SearchResult(chunk_id="c1", paper_id="p1", text=text, score=0.2, section="results")
-    monkeypatch.setattr(api.agent.vector_store, "search", lambda **_: [result])
+    monkeypatch.setattr(services.agent.vector_store, "search", lambda **_: [result])
     return text
 
 

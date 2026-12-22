@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from test_pipeline import _upload, _wait_analyzed, _wait_job
 
 import api
+from server import background, services
 from utils import agreement
 
 PASSWORD = "correct horse battery"
@@ -23,7 +24,7 @@ def judged(alice, llm):
                          ("Dense attention still wins", "Sparse attention reduces accuracy by 3 points.")):
         _wait_analyzed(alice, _upload(alice, title, "We evaluate attention.", claim)["id"])
     _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("SELECT * FROM relationships WHERE relationship = 'contradiction' LIMIT 1")
         first = cur.fetchone()
         cur.execute("DELETE FROM relationships WHERE id <> %s", (first["id"],))
@@ -181,7 +182,7 @@ def test_only_reviewed_and_the_link_limit(judged, monkeypatch, client):
 # ── Export ───────────────────────────────────────────────────
 
 def test_citations_for_the_whole_library(judged):
-    with api.db._cursor() as cur:  # same author, year and first word: the same key twice
+    with services.db._cursor() as cur:  # same author, year and first word: the same key twice
         cur.execute("""UPDATE papers SET authors = '["Ada Lovelace"]', year = 2024, title = 'Dense {brace & 5%'""")
     bib = judged.get("/api/library/citations?format=bibtex").text
     keys = [line for line in bib.splitlines() if line.startswith("@")]
@@ -193,7 +194,7 @@ def test_citations_for_the_whole_library(judged):
 
 
 def test_the_claims_table_is_safe_to_open_in_a_spreadsheet(judged):
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("""UPDATE claims SET text = '=HYPERLINK("http://x","y"), and a "quote"' WHERE id LIKE '%-nuance'""")
     rows = list(csv.DictReader(io.StringIO(judged.get("/api/library/claims").text.lstrip("\ufeff"))))
     assert len(rows) == scalar("SELECT count(*) FROM claims")
@@ -220,7 +221,7 @@ def test_the_account_export_has_the_users_data_and_no_secrets(judged, bob):
 
 def _rows_left(user_id: str) -> dict:
     """Every table with rows, except the anonymous cost ledger."""
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'llm_usage'")
         left = {}
         for t in [r["tablename"] for r in cur.fetchall()]:
@@ -264,10 +265,10 @@ def test_deleting_needs_the_right_email_and_password(alice, body):
 
 def test_an_account_with_a_scan_running_waits(alice):
     me = alice.get("/api/auth/me").json()
-    job, _ = api._job_store.start(me["id"], "contradictions")
+    job, _ = background.job_store.start(me["id"], "contradictions")
     body = {"email": "alice@example.com", "password": PASSWORD}
     assert alice.post("/api/account/delete", json=body).status_code == 409
-    api._job_store.settle(job, "done", result={})
+    background.job_store.settle(job, "done", result={})
     assert alice.post("/api/account/delete", json=body).status_code == 200
 
 

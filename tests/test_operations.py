@@ -12,6 +12,7 @@ import api
 from agents import monitoring_agent
 from config.settings import Settings
 from db import database
+from server import services
 from utils.log import request_id
 
 
@@ -37,7 +38,7 @@ def test_ready_says_which_commit_runs(client, monkeypatch):
 
 
 def test_ready_fails_without_the_database_but_health_does_not(client, monkeypatch, logs):
-    monkeypatch.setattr(api.db, "_cursor", _no_database)
+    monkeypatch.setattr(services.db, "_cursor", _no_database)
     r = client.get("/api/ready")
     assert r.status_code == 503 and r.json()["database"] is False
     assert "secret.example" not in r.text + logs.text
@@ -45,7 +46,7 @@ def test_ready_fails_without_the_database_but_health_does_not(client, monkeypatc
 
 
 def test_a_crash_is_readable_in_the_browser_and_traceable_in_the_logs(alice, monkeypatch, logs):
-    monkeypatch.setattr(api.db, "list_monitor_topics", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(services.db, "list_monitor_topics", lambda *a, **k: 1 / 0)
     r = alice.get("/api/monitor/topics", headers={"Origin": "http://localhost:3000"})
     assert r.status_code == 500
     code = r.headers["X-Request-ID"]
@@ -81,7 +82,7 @@ def test_monitor_worker_names_users_by_id(alice, logs, monkeypatch):
     def fail(**k):
         raise RuntimeError("source down")
     for scan in (lambda **k: ([], True, None, []), fail):
-        run(db=api.db, monitor=SimpleNamespace(run_scan_persisted=scan))
+        run(db=services.db, monitor=SimpleNamespace(run_scan_persisted=scan))
     assert "digest emailed" in logs.text and "source down" in logs.text
     assert "alice@example.com" not in logs.text
 
@@ -119,7 +120,7 @@ def test_blocked_mail_port_is_reported_and_no_summary_is_bought(alice, mail, mon
     monkeypatch.setattr(monitoring_agent.socket, "create_connection", blocked)
     assert "can't reach the mail service" in alice.get("/api/monitor/email").json()["problem"]
     result = SimpleNamespace(scored_papers=["one"])
-    sent, why = api.monitor._email_digest("a@example.com", [result])
+    sent, why = services.monitor._email_digest("a@example.com", [result])
     assert sent is False and "can't reach" in why and not llm.calls
 
 
@@ -131,8 +132,8 @@ def test_blocked_mail_port_is_reported_and_no_summary_is_bought(alice, mail, mon
 def test_a_failed_send_says_why(mail, monkeypatch, error, says):
     def fail(*a, **k):
         raise error
-    monkeypatch.setattr(api.monitor, "send_digest_email", fail)
-    sent, why = api.monitor._email_digest("a@example.com", [])
+    monkeypatch.setattr(services.monitor, "send_digest_email", fail)
+    sent, why = services.monitor._email_digest("a@example.com", [])
     assert sent is False and says in why
 
 
@@ -160,7 +161,7 @@ def test_digest_is_sent_over_a_verified_connection(mail, monkeypatch):
         def sendmail(self, sender, to, message):
             seen["to"] = to
     monkeypatch.setattr(monitoring_agent.smtplib, "SMTP", Server)
-    assert api.monitor._email_digest("a@example.com", []) == (True, None)
+    assert services.monitor._email_digest("a@example.com", []) == (True, None)
     assert seen == {"host": "smtp.gmail.com", "port": 587, "timeout": 15, "checks_name": True, "to": "a@example.com"}
 
 

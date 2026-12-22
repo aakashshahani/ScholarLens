@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 
 import api
 from config import settings
+from routes import monitor
+from server import services
 from utils.pdf_parser import PDFRejected
 from utils.pdf_sandbox import read_pdf
 
@@ -122,7 +124,7 @@ def test_a_made_up_address_does_not_reset_the_login_limit(client, monkeypatch):
     def key(**headers):
         scope = {"type": "http", "client": ("10.0.0.1", 1), "headers": [
             (k.replace("_", "-").lower().encode(), v.encode()) for k, v in headers.items()]}
-        return api._rate_key(api.Request(scope))
+        return services.rate_key(api.Request(scope))
     assert key(X_Forwarded_For="1.1.1.1", CF_Connecting_IP="9.9.9.9") == "9.9.9.9"
     assert key(X_Forwarded_For="2.2.2.2", CF_Connecting_IP="9.9.9.9") == "9.9.9.9"
     assert key(X_Forwarded_For="2.2.2.2") == "10.0.0.1"
@@ -131,13 +133,13 @@ def test_a_made_up_address_does_not_reset_the_login_limit(client, monkeypatch):
 # ── Two things at once ───────────────────────────────────────
 
 def test_of_two_identical_uploads_at_once_one_stays(alice, monkeypatch):
-    look, both = api.db.find_duplicate, threading.Barrier(2)
+    look, both = services.db.find_duplicate, threading.Barrier(2)
 
     def look_together(*args, **kwargs):
         found = look(*args, **kwargs)
         both.wait(5)  # neither acts until both have looked
         return found
-    monkeypatch.setattr(api.db, "find_duplicate", look_together)
+    monkeypatch.setattr(services.db, "find_duplicate", look_together)
     pdf = make_pdf(None, "The same paper", "We study attention.", "x improves y.")
     answers = _together(lambda: _upload(alice, raw=pdf), lambda: _upload(alice, raw=pdf))
     assert sorted(r.json()["status"] for r in answers) == ["analyzing", "duplicate"]
@@ -151,8 +153,8 @@ def test_a_topic_name_is_taken_once(alice):
 
 
 def test_topics_and_authors_have_a_limit(alice, monkeypatch):
-    monkeypatch.setattr(api, "MAX_TOPICS", 2)
-    monkeypatch.setattr(api, "MAX_AUTHORS", 2)
+    monkeypatch.setattr(monitor, "MAX_TOPICS", 2)
+    monkeypatch.setattr(monitor, "MAX_AUTHORS", 2)
     topics = [alice.post("/api/monitor/topics", json={"name": f"t{i}", "keywords": ["k"]}) for i in range(3)]
     authors = [alice.post("/api/monitor/authors", json={"name": f"a{i}"}) for i in range(3)]
     for answers in (topics, authors):
@@ -315,7 +317,7 @@ def test_a_database_outage_says_so(alice500, monkeypatch):
 
     def away(*args, **kwargs):
         raise psycopg2.OperationalError("connection refused to db.internal")
-    monkeypatch.setattr(api.db, "list_papers", away)
+    monkeypatch.setattr(services.db, "list_papers", away)
     r = alice500.get("/api/papers")
     assert r.status_code == 503 and "Try again" in r.json()["detail"] and "db.internal" not in r.text
 

@@ -6,18 +6,19 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from conftest import column, scalar
 
-import api
 from db.job_store import LOST, DifferentRequestRunning, JobStore
+from routes import contradictions
+from server import access, background, services
 
 
 def worker() -> JobStore:
     """A store with nothing in memory, as another web process (or this one restarted) has."""
-    return JobStore(api.db._cursor)
+    return JobStore(services.db._cursor)
 
 
 def lose(job_id: str) -> None:
     """The worker running this job died ten minutes ago."""
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE background_jobs SET heartbeat_at = now() - interval '10 minutes' WHERE id = %s", (job_id,))
 
 
@@ -72,7 +73,7 @@ def test_a_job_that_hangs_is_not_kept_alive_forever():
     store = worker()
     job_id, _ = store.start("u1", "ask", "q")
     lose(job_id)
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE background_jobs SET created_at = now() - interval '3 hours'")
     store.beat()
     assert store.get(job_id, "u1")["status"] == "error"
@@ -112,11 +113,11 @@ def test_text_from_a_pdf_with_a_nul_character_survives():
 def test_purge_removes_only_what_nobody_waits_for():
     store = worker()
     store.add_finished("u1", "ask", "old")
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE background_jobs SET created_at = now() - interval '2 hours'")
     fresh = store.add_finished("u1", "ask", 2)
     long_running, _ = store.start("u1", "ask", "q")
-    with api.db._cursor() as cur:
+    with services.db._cursor() as cur:
         cur.execute("UPDATE background_jobs SET created_at = now() - interval '90 minutes' "
                     "WHERE id = %s", (long_running,))
     assert store.purge() == 1
@@ -128,11 +129,11 @@ def test_the_table_is_closed_to_the_public_api_role():
 
 
 def test_a_restart_in_the_middle_is_visible_to_the_browser(alice, monkeypatch):
-    monkeypatch.setattr(api, "_scope_ids", lambda user, ids: ["p1"])
-    monkeypatch.setattr(api, "_contradiction_bg", lambda *a, **k: None)  # the worker dies here
-    monkeypatch.setattr(api, "_resolve_model_and_meter", lambda user: "m")
+    monkeypatch.setattr(access, "scope_ids", lambda user, ids: ["p1"])
+    monkeypatch.setattr(contradictions, "contradiction_bg", lambda *a, **k: None)  # the worker dies here
+    monkeypatch.setattr(access, "resolve_model_and_meter", lambda user: "m")
     job_id = alice.post("/api/contradictions", json={}).json()["job_id"]
-    monkeypatch.setattr(api, "_job_store", worker())
+    monkeypatch.setattr(background, "job_store", worker())
     lose(job_id)
     job = alice.get(f"/api/jobs/{job_id}").json()
     assert (job["status"], job["error"]) == ("error", LOST)
