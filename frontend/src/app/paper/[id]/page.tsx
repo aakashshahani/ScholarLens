@@ -17,7 +17,7 @@ const inlineMd = (s: string) => {
   return e
     .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-[var(--text-1)]">$1</strong>')
     .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    .replace(/`(.+?)`/g, '<code class="font-mono text-[11.5px] bg-[var(--surface-3)] px-1.5 py-0.5 rounded text-[var(--gen)]">$1</code>');
+    .replace(/`(.+?)`/g, '<code class="font-mono text-[11.5px] bg-[var(--surface-3)] px-1.5 py-0.5 rounded text-[var(--gen-text)]">$1</code>');
 };
 
 function AnalysisContent({ text }: { text: string }) {
@@ -61,7 +61,7 @@ function AnalysisContent({ text }: { text: string }) {
       flushList(`l${idx}`);
       elements.push(
         <div key={idx} className="flex items-center gap-2 mt-5 mb-2">
-          <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--gen)]">{line.slice(4)}</span>
+          <span className="text-[11px] font-semibold first-letter:uppercase text-[var(--gen-text)]">{line.slice(4)}</span>
           <div className="flex-1 h-px bg-[var(--line)]" />
         </div>
       );
@@ -126,13 +126,13 @@ function KeyClaimsView({ content }: { content: string }) {
     <div className="space-y-2.5">
       {claims.map((claim, i) => (
         <div key={i} className="flex items-start gap-3 group py-2 border-b border-[var(--line)] last:border-0">
-          <span className="shrink-0 w-[18px] text-[11px] font-semibold text-[var(--gen)] pt-[3px]">
+          <span className="shrink-0 w-[18px] text-[11px] font-semibold text-[var(--gen-text)] pt-[3px]">
             {i + 1}.
           </span>
           <div className="flex-1 min-w-0">
             <p className="text-[13.5px] text-[var(--text-1)] leading-[1.75]">{claim}</p>
             <a href={`/search?q=${encodeURIComponent(claim.slice(0, 120))}`}
-              className="inline-flex items-center gap-1 text-[11px] text-[var(--gen)] opacity-0 group-hover:opacity-100 t-all hover:underline mt-1">
+              className="inline-flex items-center gap-1 text-[11px] text-[var(--gen-text)] opacity-0 group-hover:opacity-100 t-all hover:underline mt-1">
               <ExternalLink size={10} /> Find in library
             </a>
           </div>
@@ -222,7 +222,7 @@ export default function PaperDetailPage() {
 
       if (Date.now() - startTime > TIMEOUT_MS) {
         clearInterval(pollRef.current!);
-        setReanalyzeError("Timed out — analysis may still be running in the background.");
+        setReanalyzeError("This is taking longer than usual. The analysis may still be running in the background.");
         setReanalyzing(false);
         return;
       }
@@ -266,7 +266,7 @@ export default function PaperDetailPage() {
     } catch (e) {
       if (isAbortError(e)) return;
       // Surface the server's reason (e.g. the free limit), not a generic retry hint.
-      setAnswer(e instanceof Error ? e.message : "Could not answer — try again.");
+      setAnswer(e instanceof Error ? e.message : "Could not answer. Try again.");
     } finally {
       if (!ctrl.signal.aborted) setAsking(false);
     }
@@ -297,17 +297,17 @@ export default function PaperDetailPage() {
     <div className="fade-up">
       <button
         onClick={() => router.push("/library")}
-        className="flex items-center gap-1.5 text-[12.5px] text-[var(--gen)] font-medium mb-5 hover:gap-2 t-all"
+        className="flex items-center gap-1.5 text-[12.5px] text-[var(--gen-text)] font-medium mb-5 hover:gap-2 t-all"
       >
         <ArrowLeft size={13} /> Library
       </button>
 
-      <div className="flex gap-7">
+      <div className="flex flex-col lg:flex-row gap-7">
         {/* ── Main content ── */}
         <div className="flex-1 min-w-0">
           <h1 className="font-display text-[24px] text-[var(--text-1)] leading-[1.2] mb-2">{paper.title}</h1>
           <p className="text-[13.5px] text-[var(--text-2)] mb-5">
-            {paper.authors?.join(", ") || "—"} · {paper.year || "?"}
+            {paper.authors?.join(", ") || "Unknown authors"}{paper.year ? `, ${paper.year}` : ""}
           </p>
 
           {/* Stats row */}
@@ -319,7 +319,7 @@ export default function PaperDetailPage() {
             ].map(({ v, l }) => (
               <div key={l} className="flex items-baseline gap-1.5">
                 <span className="font-display text-[19px] text-[var(--text-1)] tabular-nums">{v}</span>
-                <span className="text-[11px] text-[var(--text-3)] uppercase tracking-wide">{l}</span>
+                <span className="text-[11px] text-[var(--text-3)] first-letter:uppercase">{l}</span>
               </div>
             ))}
           </div>
@@ -329,7 +329,7 @@ export default function PaperDetailPage() {
             <button
               onClick={handleReanalyze}
               disabled={reanalyzing}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)] disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)] disabled:opacity-50"
               style={{
                 color: reanalyzeDone
                   ? "var(--support)"
@@ -346,7 +346,7 @@ export default function PaperDetailPage() {
                 : reanalyzeDone
                 ? "Done"
                 : reanalyzeError
-                ? "Failed — retry?"
+                ? "Failed. Try again?"
                 : "Reanalyze"}
             </button>
             {reanalyzeError && (
@@ -361,11 +361,11 @@ export default function PaperDetailPage() {
                     try {
                       downloadBlob(await api.exportCitation(paperId, fmt), `citation.${ext[fmt]}`);
                     } catch {
-                      alert("Export failed — please try again.");
+                      alert("Export failed. Please try again.");
                     }
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] text-[var(--text-2)] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)]">
-                  <Download size={13} /> {fmt.toUpperCase()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] text-[var(--text-2)] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)]">
+                  <Download size={13} /> {fmt === "ris" ? "RIS" : "BibTeX"}
                 </button>
               );
             })}
@@ -380,10 +380,10 @@ export default function PaperDetailPage() {
                     setCopiedFmt(fmt);
                     setTimeout(() => setCopiedFmt(null), 2000);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)]"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12.5px] border border-[var(--line)] bg-[var(--surface-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)]"
                   style={{ color: copied ? "var(--support)" : "var(--text-2)" }}>
                   {copied ? <Check size={13} /> : <Copy size={13} />}
-                  {fmt.toUpperCase()}
+                  {copied ? "Copied" : fmt === "chicago" ? "Chicago" : fmt.toUpperCase()}
                 </button>
               );
             })}
@@ -403,6 +403,7 @@ export default function PaperDetailPage() {
                   <button
                     key={a.id}
                     onClick={() => setActiveTab(i)}
+                    aria-pressed={i === activeTab}
                     className={`relative px-3.5 py-2.5 text-[12.5px] whitespace-nowrap t-all ${
                       i === activeTab
                         ? "text-[var(--text-1)] font-medium"
@@ -427,7 +428,7 @@ export default function PaperDetailPage() {
           ) : (
             <Card className="mb-7">
               <p className="text-[var(--text-2)] text-[13px]">
-                No analyses yet. Click Reanalyze to run the AI agent.
+                No analyses yet. Choose Reanalyze to run them.
               </p>
             </Card>
           )}
@@ -435,21 +436,22 @@ export default function PaperDetailPage() {
 
           {/* Ask about this paper */}
           <div className="mt-2">
-            <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2">
+            <div className="text-[11px] font-medium text-[var(--text-3)] first-letter:uppercase mb-2">
               Ask about this paper
             </div>
             <div className="flex gap-2 mb-3">
               <input
                 value={question}
+                aria-label="Ask about this paper"
                 onChange={(e) => setQuestion(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleAsk()}
                 placeholder="e.g. What was the sample size? What were the main findings?"
-                className="flex-1 bg-[var(--surface-2)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)] outline-none focus:border-[var(--gen-line)] t-all"
+                className="flex-1 min-w-0 bg-[var(--surface-2)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)] outline-none focus:border-[var(--gen-line)] t-all"
               />
               <button
                 onClick={handleAsk}
                 disabled={asking || !question.trim()}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-50"
               >
                 {asking ? "…" : <><SendHorizontal size={14} /> Ask</>}
               </button>
@@ -459,12 +461,12 @@ export default function PaperDetailPage() {
                 <MarkdownContent text={answer} />
                 {answerSources.length > 0 && (
                   <div className="mt-3 pt-3 border-t border-[var(--line)]">
-                    <div className="text-[10px] text-[var(--text-4)] uppercase tracking-wider mb-1.5">
+                    <div className="text-[11px] text-[var(--text-4)] first-letter:uppercase mb-1.5">
                       Grounded in {answerSources.length} passage{answerSources.length !== 1 ? "s" : ""}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {answerSources.map((s, i) => (
-                        <span key={i} className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--surface-3)] text-[var(--text-3)] capitalize"
+                        <span key={i} className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--surface-3)] text-[var(--text-3)] capitalize"
                           title={s.text}>
                           {s.section || "general"}
                         </span>
@@ -478,7 +480,7 @@ export default function PaperDetailPage() {
         </div>
 
         {/* ── Right sidebar ── */}
-        <div className="w-[230px] shrink-0">
+        <div className="lg:w-[230px] shrink-0">
           <div className="bg-[var(--surface-2)] border border-[var(--line)] rounded-[var(--r-lg)] p-4 sticky top-6">
             <SectionLabel>Metadata</SectionLabel>
             {[
@@ -495,7 +497,7 @@ export default function PaperDetailPage() {
               <div className="py-1.5 border-b border-[var(--line)] text-[12px]">
                 <span className="text-[var(--text-3)] block mb-0.5">DOI</span>
                 <a href={`https://doi.org/${paper.doi}`} target="_blank" rel="noreferrer"
-                  className="text-[var(--gen)] hover:underline break-all flex items-center gap-1">
+                  className="text-[var(--gen-text)] hover:underline break-all flex items-center gap-1">
                   {paper.doi} <ExternalLink size={10} className="shrink-0" />
                 </a>
               </div>
@@ -504,7 +506,7 @@ export default function PaperDetailPage() {
               <div className="py-1.5 border-b border-[var(--line)] text-[12px]">
                 <span className="text-[var(--text-3)] block mb-0.5">arXiv</span>
                 <a href={`https://arxiv.org/abs/${paper.arxiv_id}`} target="_blank" rel="noreferrer"
-                  className="text-[var(--gen)] hover:underline break-all flex items-center gap-1">
+                  className="text-[var(--gen-text)] hover:underline break-all flex items-center gap-1">
                   {paper.arxiv_id} <ExternalLink size={10} className="shrink-0" />
                 </a>
               </div>

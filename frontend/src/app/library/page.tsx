@@ -156,7 +156,7 @@ export default function LibraryPage() {
     try {
       downloadBlob(await api.exportCitation(paperId, fmt), `citation_${fmt}.${ext[fmt]}`);
     } catch {
-      alert("Export failed — please try again.");
+      alert("Export failed. Please try again.");
     }
   };
 
@@ -177,8 +177,8 @@ export default function LibraryPage() {
   return (
     <div>
       <PageHeader
-        title="The corpus"
-        subtitle={`${papers.length} paper${papers.length !== 1 ? "s" : ""} · ${totalAnalyses} analyses`}
+        title="Library"
+        subtitle={`${papers.length} paper${papers.length !== 1 ? "s" : ""}, ${totalAnalyses} analyses`}
       />
 
       {/* ── Search bar ──────────────────────────────────────── */}
@@ -186,11 +186,11 @@ export default function LibraryPage() {
         <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-4)]" />
         <input
           value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search titles, authors, abstracts…"
+          placeholder="Search titles, authors, abstracts…" aria-label="Search your library"
           className="w-full pl-9 pr-4 py-2.5 text-[13px] bg-[var(--surface-2)] border border-[var(--line)] rounded-[var(--r-md)] text-[var(--text-1)] placeholder-[var(--text-4)] focus:outline-none focus:border-[var(--gen-line)] t-all"
         />
         {search && (
-          <button onClick={() => setSearch("")} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--text-4)] hover:text-[var(--text-2)]">
+          <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--text-4)] hover:text-[var(--text-2)]">
             <X size={13} />
           </button>
         )}
@@ -199,7 +199,7 @@ export default function LibraryPage() {
       {/* ── Filters + sort ──────────────────────────────────── */}
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         {["all", "analyzed", "arxiv", "upload"].map((f) => (
-          <FilterChip key={f} label={f === "all" ? "All" : f === "analyzed" ? "Fully analyzed" : f}
+          <FilterChip key={f} label={f === "all" ? "All" : f === "analyzed" ? "Fully analyzed"   : f === "arxiv" ? "arXiv" : "Uploaded"}
             active={filter === f && !activeTag} onClick={() => { setFilter(f); setActiveTag(null); }} />
         ))}
 
@@ -207,7 +207,7 @@ export default function LibraryPage() {
           <button key={t} onClick={() => setActiveTag(activeTag === t ? null : t)}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border t-all ${
               activeTag === t
-                ? "bg-[var(--gen)] text-white border-transparent"
+                ? "bg-[var(--gen-solid)] text-white border-transparent"
                 : "bg-[var(--surface-2)] text-[var(--text-2)] border-[var(--line)] hover:border-[var(--line-2)]"
             }`}>
             <Tag size={9} />{t}
@@ -217,9 +217,9 @@ export default function LibraryPage() {
         <div className="ml-auto flex items-center gap-2 flex-wrap">
           {/* Sort */}
           <div className="flex items-center gap-1 text-[11px] text-[var(--text-3)]">
-            <ArrowUpDown size={11} />
+            <ArrowUpDown size={12} aria-hidden /> Sort
             {SORT_KEYS.map((k) => (
-              <button key={k} onClick={() => setSortBy(k)}
+              <button key={k} onClick={() => setSortBy(k)} aria-pressed={sortBy === k}
                 className={`px-2 py-0.5 rounded t-all ${sortBy === k ? "text-[var(--text-1)] font-medium" : "hover:text-[var(--text-2)]"}`}>
                 {SORT_LABELS[k]}
               </button>
@@ -228,7 +228,7 @@ export default function LibraryPage() {
           {/* The whole library, whatever the filter shows */}
           {papers.length > 0 && (
             <div className="flex items-center gap-1 text-[11px] text-[var(--text-3)]" role="group" aria-label="Export the whole library">
-              <Download size={11} />
+              <Download size={12} aria-hidden /> Export
               {([["bibtex", "BibTeX", "Every paper's citation, for LaTeX or Zotero"], ["ris", "RIS", "Every paper's citation, for Zotero, EndNote or Mendeley"],
                 ["claims", "Claims CSV", "Every claim with its quote and conditions, for a spreadsheet"]] as const).map(([what, label, hint]) => (
                 <button key={what} onClick={() => exportLibrary(what)} title={hint} className="px-2 py-0.5 rounded t-all hover:text-[var(--text-1)]">
@@ -253,7 +253,7 @@ export default function LibraryPage() {
           <button onClick={checkedIds.size === filtered.length ? uncheckAll : checkAll}
             className="flex items-center gap-1.5 text-[12px] text-[var(--text-2)] hover:text-[var(--text-1)]">
             {checkedIds.size === filtered.length
-              ? <CheckSquare size={14} className="text-[var(--gen)]" />
+              ? <CheckSquare size={14} className="text-[var(--gen-text)]" />
               : <Square size={14} />}
             {checkedIds.size === 0 ? "Select all" : `${checkedIds.size} selected`}
           </button>
@@ -286,8 +286,11 @@ export default function LibraryPage() {
       {loading ? (
         <div className="space-y-2.5">{[1, 2, 3, 4].map((i) => <SkeletonCard key={i} />)}</div>
       ) : filtered.length === 0 ? (
-        <EmptyState icon={<BookOpen size={20} />} title="No papers match"
-          hint={papers.length === 0 ? "Upload a paper to get started" : "Try a different filter"} />
+        <EmptyState icon={<BookOpen size={20} />} title={papers.length === 0 ? "Your library is empty" : "No papers match"}
+          hint={papers.length === 0 ? "Upload PDFs, or import from arXiv, Semantic Scholar and OpenAlex." : "Try another search or filter."}
+          action={papers.length === 0
+            ? <Link href="/add-papers" className="px-4 py-2.5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13px] font-medium hover:opacity-90 t-all">Add papers</Link>
+            : <button onClick={() => { setSearch(""); setFilter("all"); setActiveTag(null); }} className="text-[13px] font-medium text-[var(--gen-text)] hover:underline">Show all papers</button>} />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
 
@@ -302,10 +305,10 @@ export default function LibraryPage() {
               return (
                 <div key={p.id} className="relative">
                   {bulkMode && (
-                    <button onClick={() => toggleCheck(p.id)}
+                    <button onClick={() => toggleCheck(p.id)} role="checkbox" aria-checked={isChecked} aria-label={`Select ${p.title}`}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-10">
                       {isChecked
-                        ? <CheckSquare size={15} className="text-[var(--gen)]" />
+                        ? <CheckSquare size={15} className="text-[var(--gen-text)]" />
                         : <Square size={15} className="text-[var(--text-4)]" />}
                     </button>
                   )}
@@ -343,7 +346,7 @@ export default function LibraryPage() {
                             ? orderAnalyses(p.analysis_types || []).map((t) => <AnalysisTag key={t} type={t} />)
                             : <span className="text-[11px] text-[var(--text-4)]">Analysis pending…</span>}
                           {(p.tags || []).map((t) => (
-                            <span key={t} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] bg-[var(--gen-dim)] text-[var(--gen)] border border-[var(--gen-line)]">
+                            <span key={t} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] bg-[var(--gen-dim)] text-[var(--gen-text)] border border-[var(--gen-line)]">
                               <Tag size={8} />{t}
                             </span>
                           ))}
@@ -377,19 +380,19 @@ export default function LibraryPage() {
                     ].map(({ v, l }) => (
                       <div key={l} className="text-center">
                         <div className="font-display text-[16px] text-[var(--text-1)] tabular-nums leading-none">{v}</div>
-                        <div className="text-[10px] text-[var(--text-4)] uppercase tracking-wider mt-0.5">{l}</div>
+                        <div className="text-[11px] text-[var(--text-4)] first-letter:uppercase mt-0.5">{l}</div>
                       </div>
                     ))}
                   </div>
 
                   {/* Tags */}
                   <div className="mb-4">
-                    <div className="text-[10.5px] font-medium text-[var(--text-4)] uppercase tracking-wider mb-2">Tags</div>
+                    <div className="text-[11px] font-medium text-[var(--text-4)] first-letter:uppercase mb-2">Tags</div>
                     <div className="flex flex-wrap gap-1.5 mb-2">
                       {(selected.tags || []).map((t) => (
-                        <span key={t} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--gen-dim)] text-[var(--gen)] border border-[var(--gen-line)]">
+                        <span key={t} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--gen-dim)] text-[var(--gen-text)] border border-[var(--gen-line)]">
                           <Tag size={9} />{t}
-                          <button onClick={() => removeTag(selected.id, t)} className="hover:text-[var(--contra)] t-all ml-0.5">
+                          <button onClick={() => removeTag(selected.id, t)} aria-label={`Remove tag ${t}`} className="hover:text-[var(--contra)] t-all ml-0.5">
                             <X size={9} />
                           </button>
                         </span>
@@ -398,10 +401,10 @@ export default function LibraryPage() {
                     <form onSubmit={(e) => { e.preventDefault(); addTag(selected.id, tagInput); }}
                       className="flex gap-1.5">
                       <input ref={tagInputRef} value={tagInput} onChange={(e) => setTagInput(e.target.value)}
-                        placeholder="Add tag…"
-                        className="flex-1 px-2.5 py-1.5 text-[11.5px] bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-sm)] text-[var(--text-1)] placeholder-[var(--text-4)] focus:outline-none focus:border-[var(--gen-line)] t-all" />
-                      <button type="submit" disabled={!tagInput.trim() || savingTag}
-                        className="px-2.5 py-1.5 rounded-[var(--r-sm)] bg-[var(--gen)] text-white text-[11.5px] hover:opacity-90 t-all disabled:opacity-40">
+                        placeholder="Add tag…" aria-label="New tag"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-[12px] bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-sm)] text-[var(--text-1)] placeholder-[var(--text-4)] focus:outline-none focus:border-[var(--gen-line)] t-all" />
+                      <button type="submit" aria-label="Add tag" disabled={!tagInput.trim() || savingTag}
+                        className="px-2.5 py-1.5 rounded-[var(--r-sm)] bg-[var(--gen-solid)] text-white text-[11.5px] hover:opacity-90 t-all disabled:opacity-40">
                         {savingTag ? <Loader2 size={11} className="animate-spin" /> : <Plus size={11} />}
                       </button>
                     </form>
@@ -410,11 +413,11 @@ export default function LibraryPage() {
                   {/* Abstract */}
                   {abstract && (
                     <div className="mb-4">
-                      <div className="text-[10.5px] font-medium text-[var(--text-4)] uppercase tracking-wider mb-2">Abstract</div>
+                      <div className="text-[11px] font-medium text-[var(--text-4)] first-letter:uppercase mb-2">Abstract</div>
                       <p className="text-[12px] text-[var(--text-2)] leading-[1.65]">{abstractDisplay}</p>
                       {abstract.length > ABSTRACT_TRUNCATE && (
                         <button onClick={() => setExpandedId(abstractExpanded ? null : selectedId)}
-                          className="text-[11px] text-[var(--gen)] mt-1.5 hover:underline t-all">
+                          className="text-[11px] text-[var(--gen-text)] mt-1.5 hover:underline t-all">
                           {abstractExpanded ? "Show less" : "Read full abstract"}
                         </button>
                       )}
@@ -423,7 +426,7 @@ export default function LibraryPage() {
 
                   {/* Analyses */}
                   <div className="mb-4">
-                    <div className="text-[10.5px] font-medium text-[var(--text-4)] uppercase tracking-wider mb-2">Analyses</div>
+                    <div className="text-[11px] font-medium text-[var(--text-4)] first-letter:uppercase mb-2">Analyses</div>
                     <div className="flex flex-wrap gap-1">
                       {orderAnalyses(selected.analysis_types || []).map((t) => <AnalysisTag key={t} type={t} />)}
                       {(selected.analysis_types?.length || 0) === 0 && (
@@ -441,14 +444,14 @@ export default function LibraryPage() {
                   <div className="flex flex-wrap gap-2 mb-3">
                     {(["bibtex", "ris", "apa", "chicago", "mla"] as const).map((fmt) => (
                       <button key={fmt} onClick={() => exportCitation(selected.id, fmt)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[var(--r-sm)] border border-[var(--line)] text-[11.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
-                        <Download size={11} /> {fmt.toUpperCase()}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--r-sm)] border border-[var(--line)] text-[11.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
+                        <Download size={11} /> {{ bibtex: "BibTeX", ris: "RIS", apa: "APA", chicago: "Chicago", mla: "MLA" }[fmt]}
                       </button>
                     ))}
                   </div>
 
                   <Link href={`/paper/${selected.id}`}
-                    className="flex items-center justify-center gap-2 w-full py-2.5 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen)] text-[12.5px] font-medium t-all hover:bg-[var(--gen)] hover:text-white">
+                    className="flex items-center justify-center gap-2 w-full py-2.5 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen-text)] text-[12.5px] font-medium t-all hover:bg-[var(--gen-solid)] hover:text-white">
                     Open paper <ArrowRight size={13} />
                   </Link>
                 </div>
