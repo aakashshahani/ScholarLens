@@ -2,16 +2,19 @@
 BM25 index for keyword-based claim retrieval.
 
 Used as the second pass in the contradiction pipeline's Stage 1.
-Dense (vector) retrieval catches semantically similar claims but misses
-pairs that use different vocabulary for the same concept. BM25 catches
-those by matching on shared rare terms — method names, dataset names,
-metric names, acronyms — that appear verbatim in both claims.
+Dense (vector) retrieval finds claims that mean similar things. It can miss
+pairs whose sentences read differently but share a rare term: a method,
+dataset or metric name that appears verbatim in both. BM25 weighs exactly
+those terms.
 
-Example of what BM25 catches that dense retrieval misses:
-  Claim A: "BERT fails on documents exceeding 512 tokens"
-  Claim B: "transformer attention degrades on long-context inputs"
-  → Low cosine similarity (different vocabulary), but both are about the
-    same limitation. BM25 scores them high on "tokens"/"context" overlap.
+Example:
+  Claim A: "Longformer reaches 75.0 F1 on HotpotQA"
+  Claim B: "Retrieval adds little once HotpotQA questions are filtered for shortcuts"
+  → The sentences are about different things, so their vectors may not be
+    close, but "hotpotqa" is rare and in both, so BM25 pairs them.
+
+What BM25 cannot do is match a paraphrase that shares no terms; that is the
+dense pass's job.
 
 Design decisions:
   - rank_bm25 (BM25Okapi variant): standard, no external dependencies,

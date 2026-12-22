@@ -1,14 +1,11 @@
 """
 Contradiction Detection Agent
 
-Two-stage pattern used in production RAG systems:
+Two stages, so the model only judges pairs that could be related:
   Stage 1: Vector similarity finds claims about the SAME topic across papers
   Stage 2: LLM judges whether those claims contradict, support, or are unrelated
 
-This is the most technically interesting feature in ScholarLens and the one
-most likely to generate conversation in an interview.
-
-Persistence notes (session change):
+Persistence:
 - extract_claims now reads from the DB first (stable IDs across runs).
   LLM extraction only fires when no cached claims exist for a paper.
   Newly extracted claims are persisted immediately via db.insert_claims.
@@ -18,14 +15,13 @@ Persistence notes (session change):
 - This makes the insight feed and hypothesis agent read real, persisted data
   rather than an always-empty relationships table.
 
-Stage 1 hybrid retrieval (added):
+Stage 1 hybrid retrieval:
   find_claim_pairs now runs two passes and takes their union:
-  1. Dense pass  — cosine similarity via MiniLM embeddings (existing behaviour)
-  2. BM25 pass   — keyword overlap via rank_bm25 (new)
-  BM25 catches vocabulary-distant pairs that dense retrieval misses: two claims
-  can describe the same finding with completely different words but share rare
-  terms (dataset names, metric names, method abbreviations, numbers) that BM25
-  scores highly. The union of both passes reaches the LLM judge; duplicates
+  1. Dense pass  — cosine similarity of Voyage embeddings
+  2. BM25 pass   — keyword overlap via rank_bm25
+  BM25 catches pairs whose sentences read differently, so their embeddings are
+  not close, but which share a rare term (a dataset, metric or method name, a
+  number). The union of both passes reaches the LLM judge; duplicates
   are collapsed and pairs are sorted by their best score across both passes.
 """
 
@@ -323,7 +319,7 @@ class ContradictionAgent:
             Embed all claims (Voyage), compute pairwise cosine similarity.
             Pairs above similarity_threshold are kept.
             Good at: semantic similarity regardless of vocabulary.
-            Misses: claims describing the same finding with different words.
+            Misses: claims that share one rare term inside otherwise different sentences.
 
         BM25 pass:
             Build a BM25 index over all claim texts. For each claim, retrieve

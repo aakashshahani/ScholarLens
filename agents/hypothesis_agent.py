@@ -4,7 +4,7 @@ Hypothesis Generator Agent
 Given a research question or the full library, generates specific testable
 hypotheses grounded in existing literature.
 
-Session changes:
+How it works:
   1a. REAL PROVENANCE — the agent now reads persisted ContradictionResult
       data (relationships + claims tables) as its primary input instead of
       dumping raw paper text into one prompt. The model is handed pre-identified

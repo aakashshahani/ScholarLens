@@ -1213,7 +1213,7 @@ async def upload_paper(
             "message": f"This paper is already in your library: \"{paper.title}\".",
         }
 
-    # Analyze in background (parallel — ~5x faster than sequential loop)
+    # Analyze in background (the six analyses run in parallel)
     background_tasks.add_task(_in_job_thread, _analyze_paper_bg, paper.id, user_key, model)
     _invalidate_library_caches()
 

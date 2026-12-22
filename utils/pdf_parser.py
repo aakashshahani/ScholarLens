@@ -322,9 +322,8 @@ def chunk_text(
     4. Overlap: carry the last chunk_overlap words into the next chunk so
        claims that straddle a boundary appear in full in at least one chunk.
 
-    chunk_overlap default raised from 50 to 100 words — academic claims
-    frequently run 2-3 sentences, and 50 words was too narrow to prevent
-    claim splits at chunk boundaries.
+    The app passes settings.chunk_overlap (50 words); the default here is
+    only used by callers that pass none.
     """
     chunks: list[TextChunk] = []
     current_text = ""
