@@ -22,7 +22,7 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | **How well** | The contradiction judge has no held-out score yet. On the 30 hand-labelled pairs its prompt was tuned on, it reaches macro-F1 0.788 (kappa 0.683). Search reaches nDCG@5 0.98 with a reranker, on a small test of 25 queries with 5 to 7 passages each |
 | **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it). Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 163 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 188 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
@@ -56,6 +56,10 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 - **Research monitoring**: Watches Semantic Scholar, OpenAlex, and arXiv for new papers matching configured topics (per-topic cadence: daily/weekly/paused); scores candidates against library embeddings; persists results per topic and sends a Gmail digest, as a standalone memory-bounded cron worker. Beyond keyword topics it surfaces **citation alerts** (new papers citing your library) and **author-follow** (new papers by authors you track) via the Semantic Scholar graph, alerts a corpus-wide search engine structurally can't give, because they're native to *your* collection
 - **Insight feed**: Pure DB read on every load; zero LLM calls regardless of library size
 - **Quotes checked by code**: claim extraction must return a passage copied from the paper, and code (not the model) checks it is really there, forgiving only what PDF extraction does to text (line breaks, hyphenation, curly quotes). A claim whose quote is not found is kept and shown but never compared, so a contradiction can't rest on text the paper doesn't contain (`utils/quote_check.py`)
+- **Test the judge**: label a pair of claims before seeing the model's label, then see both. The page shows how often the judge agrees with you, with a 95% range (Wilson) and Cohen's kappa. Verdicts given with the model's label in view are counted apart, because seeing an answer first pulls people towards it
+- **Correct a verdict**: give any pair your own label and a note. Exports and shared reports use your label, and drop the model's reasoning where you overruled it
+- **Share a report**: a read-only copy of the conflict map behind an unguessable link, open without an account until its owner deletes it. It carries no name or email, and "checked" marks only what the owner reviewed
+- **Your data**: every citation as BibTeX or RIS, every claim with its quote as a CSV, everything as one JSON file, and account deletion that removes it all in one transaction
 - **Paid calls are off unless switched on**: without `SERVER_PAID_APIS=on`, nothing is bought with the server's Claude or Voyage key. Uploads, scans, answers and search say they are paused; saved results stay readable
 - **Every model call metered**: one module (`utils/llm.py`) makes every Claude call, prices it from the response's token counts, and logs purpose, model, key and dollars to an `llm_usage` table. Calls on the shared server key stop at `SERVER_DAILY_BUDGET_USD` (default $0.50) with a clear 503, counting calls still in flight, and stop if the ledger can't be read ([ADR 2](docs/adr/0002-budget-fails-closed.md)); a user's own key is logged but never capped. `GET /api/admin/llm-usage` reports cost per feature
 - **Multi-user + BYOK**: Per-user library isolation, per-user Anthropic keys encrypted at rest with Fernet. Auth is pluggable via `AUTH_PROVIDER`: built-in bcrypt + httpOnly session cookies (default), or Clerk (JWT verification with link-by-identity that preserves an existing library)
@@ -331,7 +335,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 163 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 188 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private (and kept in Postgres, so a finished result survives a restart), and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -442,6 +446,9 @@ scholarlens/
     settings.py             Config, env vars, relevance tiers, security / auth / rate-limit settings
   db/
     database.py             Postgres data layer (psycopg2): users, sessions, papers, claims, relationships, caches
+    library_store.py        Reviews, shared reports, whole-library export, account deletion
+  routes/
+    library.py              Endpoints for the above
   agents/
     pdf_analyst.py          Parallel 6-type analysis pipeline + single-pass RAG (ask)
     contradiction_agent.py  Two-stage pipeline (BM25+dense → LLM judge), eval harness support
@@ -457,13 +464,14 @@ scholarlens/
     vector_store.py         pgvector wrapper, embed/search/rerank, HNSW index, cosine via <=>
     bm25_index.py           Lexical retrieval index for the hybrid Stage-1 pass
     evidence_strength.py    Computed evidence-strength scoring from a claim's stated cues
+    agreement.py            Judge vs reader agreement: Wilson range, Cohen's kappa
   eval/
     gold_claims.json        42 claim pairs across 3 domains, train/test split (contradiction judge)
     run_eval.py             Stage 2 scoring (macro-F1, kappa, binary tension); --split / --domain
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    163 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    188 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -513,6 +521,16 @@ All endpoints except `/api/health` and the `/api/auth/{register,login,logout}` r
 | GET | `/api/contradictions` | List persisted contradiction results (with evidence-strength), zero LLM calls |
 | POST | `/api/contradictions` | Run two-stage contradiction scan |
 | POST | `/api/contradictions/{id}/feedback` | Record agree / disagree / flag on a relationship |
+| PUT | `/api/contradictions/{id}/review` | Set or clear your own label and note |
+| GET | `/api/review/next` | A pair to label blind, without its verdict |
+| POST | `/api/review/{id}` | Save a blind label (once), then return the verdict |
+| GET | `/api/review/score` | How often the judge agrees with you |
+| GET / POST / DELETE | `/api/reports` | List, create or delete (`/{id}`) shared reports |
+| GET | `/api/shared/{token}` | Read a shared report, no account needed |
+| GET | `/api/library/citations` | Every paper as BibTeX or RIS |
+| GET | `/api/library/claims` | Every claim as a CSV |
+| GET | `/api/account/export` | All of your data as JSON |
+| POST | `/api/account/delete` | Delete the account and everything in it (email and password required) |
 | GET | `/api/contradictions/export` | Export contradiction report (markdown / json) |
 | GET | `/api/hypotheses` | Return most recent cached hypotheses, zero LLM calls |
 | POST | `/api/hypotheses` | Generate conflict-grounded hypotheses |
@@ -549,7 +567,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 163 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 188 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
