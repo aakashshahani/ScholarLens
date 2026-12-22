@@ -65,7 +65,7 @@ export function DemoBanner() {
   const { user, logout } = useAuth();
   if (!user?.is_demo) return null;
   return (
-    <div className="sticky top-0 z-30 pl-[60px] border-b border-[var(--line-2)] bg-[var(--surface-2)]/95 backdrop-blur">
+    <div className="sticky top-0 z-30 pl-[var(--rail)] border-b border-[var(--line-2)] bg-[var(--surface-2)]/95 backdrop-blur">
       <div className="max-w-[1180px] mx-auto px-4 sm:px-8 py-2.5 flex items-center gap-3 flex-wrap text-[13px]">
         <span className="text-[var(--text-1)] font-medium">You&apos;re in the demo library.</span>
         <span className="text-[var(--text-2)]">
@@ -74,7 +74,7 @@ export function DemoBanner() {
         </span>
         <button
           onClick={logout}
-          className="ml-auto text-[13px] font-medium text-[var(--gen)] hover:opacity-80 t-all"
+          className="ml-auto text-[13px] font-medium text-[var(--gen-text)] hover:opacity-80 t-all"
         >
           Create your own library
         </button>

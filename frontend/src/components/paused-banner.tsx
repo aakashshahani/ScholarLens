@@ -20,7 +20,7 @@ export function PausedBanner() {
 
   if (!paused || user?.is_demo) return null;
   return (
-    <div role="status" className="pl-[60px] border-b border-[var(--line-2)] bg-[var(--surface-2)]">
+    <div role="status" className="pl-[var(--rail)] border-b border-[var(--line-2)] bg-[var(--surface-2)]">
       <div className="max-w-[1180px] mx-auto px-4 sm:px-8 py-2.5 text-[13px] text-[var(--text-2)]">
         <span className="text-[var(--text-1)] font-medium">New AI analysis is paused.</span> Uploads, scans, answers
         and search are off for now. Everything already in your library can still be read.

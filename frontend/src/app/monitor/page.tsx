@@ -51,11 +51,11 @@ function AlertCard({ p, addingIds, onAdd }: {
           <span className="text-[11px] text-[var(--contra)]">Failed</span>
         ) : (
           <button onClick={() => onAdd(p)} disabled={status === "loading"}
-            className="flex items-center gap-1 px-2 py-1 rounded-[var(--r-sm)] border border-[var(--line)] text-[11px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)] disabled:opacity-40">
+            className="flex items-center gap-1 px-2 py-1 rounded-[var(--r-sm)] border border-[var(--line)] text-[11px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)] disabled:opacity-40">
             {status === "loading" ? <Loader2 size={11} className="animate-spin" /> : <BookPlus size={11} />} Add
           </button>
         )}
-        {safeHref(p.url) && <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer" className="p-1 text-[var(--text-3)] hover:text-[var(--gen)] t-all"><ExternalLink size={13} /></a>}
+        {safeHref(p.url) && <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer" className="p-1 text-[var(--text-3)] hover:text-[var(--gen-text)] t-all"><ExternalLink size={13} /></a>}
       </div>
     </div>
   );
@@ -280,7 +280,7 @@ export default function MonitorPage() {
               <span className="text-[11px] text-[var(--contra)]">Failed</span>
             ) : (
               <button onClick={() => addToLibrary(p)} disabled={addStatus === "loading"}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--r-sm)] border border-[var(--line)] text-[11.5px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)] disabled:opacity-40">
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--r-sm)] border border-[var(--line)] text-[11.5px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)] disabled:opacity-40">
                 {addStatus === "loading"
                   ? <Loader2 size={12} className="animate-spin" />
                   : <BookPlus size={12} />}
@@ -288,7 +288,7 @@ export default function MonitorPage() {
               </button>
             )}
             <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer"
-              className="p-1.5 text-[var(--text-3)] hover:text-[var(--gen)] t-all">
+              className="p-1.5 text-[var(--text-3)] hover:text-[var(--gen-text)] t-all">
               <ExternalLink size={14} />
             </a>
           </div>
@@ -318,8 +318,8 @@ export default function MonitorPage() {
   return (
     <div>
       <PageHeader
-        title="Research monitor"
-        subtitle="Watch arXiv, OpenAlex, and Semantic Scholar for new papers scored against your library. Topics are saved — the scheduler runs daily."
+        title="Monitor"
+        subtitle="New papers from arXiv, OpenAlex and Semantic Scholar on the topics you follow, checked every day."
         action={results.length > 0 && (
           <button onClick={() => setShowConfig((s) => !s)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[12.5px] text-[var(--text-2)] t-all hover:border-[var(--line-2)] hover:text-[var(--text-1)]">
@@ -335,14 +335,14 @@ export default function MonitorPage() {
             <SectionLabel>Add a topic to watch</SectionLabel>
             <div className="grid sm:grid-cols-[1fr_2fr_auto] gap-2 mb-1">
               <input value={topicName} onChange={(e) => setTopicName(e.target.value)}
-                placeholder="Topic name (e.g. LLM Negotiation)"
+                aria-label="Topic name" placeholder="Topic name, e.g. LLM negotiation"
                 className="bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)]" />
               <input value={topicKeywords} onChange={(e) => setTopicKeywords(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && addTopic()}
-                placeholder="Keywords, comma-separated: LLM negotiation, AI coaching, strategic adaptation"
+                aria-label="Keywords, separated by commas" placeholder="Keywords, separated by commas"
                 className="bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)]" />
               <button onClick={addTopic} disabled={savingTopic || !topicName.trim() || !topicKeywords.trim()}
-                className="flex items-center gap-1.5 px-3 py-2.5 rounded-[var(--r-md)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen)] text-[12.5px] font-medium t-all hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none">
+                className="flex items-center gap-1.5 px-3 py-2.5 rounded-[var(--r-md)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen-text)] text-[12.5px] font-medium t-all hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none">
                 <Plus size={14} /> {savingTopic ? "Saving…" : "Save"}
               </button>
             </div>
@@ -363,9 +363,9 @@ export default function MonitorPage() {
                   <div key={t.id} className="flex items-center gap-3 p-3 rounded-[var(--r-md)] bg-[var(--surface-1)] border border-[var(--line)]">
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-medium text-[var(--text-1)]">{t.name}</div>
-                      <div className="text-[11.5px] text-[var(--text-3)] mt-0.5">{t.keywords.join(" · ")}</div>
+                      <div className="text-[11.5px] text-[var(--text-3)] mt-0.5">{t.keywords.join(", ")}</div>
                       {t.last_scanned_at && (
-                        <div className="flex items-center gap-1 text-[10.5px] text-[var(--text-4)] mt-1">
+                        <div className="flex items-center gap-1 text-[11px] text-[var(--text-4)] mt-1">
                           <Clock size={10} />
                           {formatLastScanned(t.last_scanned_at)}
                         </div>
@@ -391,7 +391,7 @@ export default function MonitorPage() {
           <div className="mb-4 px-1 text-[12px] text-[var(--text-3)]">
             <DigestStatus>
               Daily digests are sent to the email set in{" "}
-              <a href="/settings" className="text-[var(--gen)] hover:underline">Settings</a>.
+              <a href="/settings" className="text-[var(--gen-text)] hover:underline">Settings</a>.
               The scheduler runs automatically every day at 09:00 UTC.
             </DigestStatus>
           </div>
@@ -405,7 +405,7 @@ export default function MonitorPage() {
 
       {loading && !showConfig && (
         <Card className="mb-6">
-          <Spinner label="Searching Semantic Scholar, OpenAlex, and arXiv — this takes 30–60 seconds…" />
+          <Spinner label="Searching Semantic Scholar, OpenAlex, and arXiv. This takes 30 to 60 seconds…" />
         </Card>
       )}
 
@@ -420,14 +420,14 @@ export default function MonitorPage() {
       )}
 
       {/* ── Citation & author alerts ── */}
-      <Card className="mb-6">
+      <Card className="mt-4 mb-6">
         <SectionLabel>Citation &amp; author alerts</SectionLabel>
         <p className="text-[12px] text-[var(--text-3)] mb-3 leading-relaxed">
-          Find new papers <span className="text-[var(--text-1)]">citing your library</span> or written by authors you follow — alerts a global search engine can&apos;t give you, because they&apos;re native to <em>your</em> collection.
+          Find new papers <span className="text-[var(--text-1)]">citing your library</span> or written by authors you follow.
         </p>
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <button onClick={runCitationScan} disabled={citeLoading}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen)] text-[12.5px] font-medium t-all hover:opacity-90 disabled:opacity-50">
+            className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen-text)] text-[12.5px] font-medium t-all hover:opacity-90 disabled:opacity-50">
             {citeLoading ? <Loader2 size={14} className="animate-spin" /> : <Quote size={14} />}
             {citeLoading ? "Scanning citations…" : "Find papers citing my library"}
           </button>
@@ -439,22 +439,22 @@ export default function MonitorPage() {
         </div>
 
         {/* Follow authors */}
-        <div className="text-[11px] text-[var(--text-4)] uppercase tracking-wider mb-1.5">Following</div>
+        <div className="text-[11px] text-[var(--text-4)] first-letter:uppercase mb-1.5">Following</div>
         <div className="flex flex-wrap gap-1.5 mb-2">
           {followed.length === 0 && <span className="text-[12px] text-[var(--text-4)]">No authors followed yet.</span>}
           {followed.map((a) => (
             <span key={a} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] bg-[var(--surface-3)] text-[var(--text-2)]">
               {a}
-              <button onClick={() => removeAuthor(a)} className="hover:text-[var(--contra)] ml-0.5 t-all"><X size={10} /></button>
+              <button onClick={() => removeAuthor(a)} aria-label={`Stop following ${a}`} className="hover:text-[var(--contra)] ml-0.5 t-all"><X size={10} /></button>
             </span>
           ))}
         </div>
         <form onSubmit={(e) => { e.preventDefault(); addAuthor(); }} className="flex gap-1.5 max-w-[380px]">
           <input value={authorInput} onChange={(e) => setAuthorInput(e.target.value)}
-            placeholder="Follow an author by name…"
+            aria-label="Author name" placeholder="Follow an author by name…"
             className="flex-1 px-2.5 py-1.5 text-[12.5px] bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-sm)] text-[var(--text-1)] placeholder-[var(--text-4)] focus:outline-none focus:border-[var(--gen-line)]" />
-          <button type="submit" disabled={!authorInput.trim()}
-            className="flex items-center px-2.5 py-1.5 rounded-[var(--r-sm)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen)] text-[12px] font-medium disabled:opacity-40"><Plus size={13} /></button>
+          <button type="submit" aria-label="Follow author" disabled={!authorInput.trim()}
+            className="flex items-center px-2.5 py-1.5 rounded-[var(--r-sm)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen-text)] text-[12px] font-medium disabled:opacity-40"><Plus size={13} /></button>
         </form>
 
         {/* Citation results */}
@@ -465,7 +465,7 @@ export default function MonitorPage() {
             ) : citeGroups.map((g) => (
               <div key={g.cited_paper_id}>
                 <div className="text-[11.5px] text-[var(--text-3)] mb-1.5 clamp-1">
-                  <span className="text-[var(--gen)] font-medium">Cited by</span> · {g.cited_title}
+                  <span className="text-[var(--gen-text)] font-medium">Cited by</span> {g.cited_title}
                 </div>
                 <div className="space-y-2">{g.citers.map((p, i) => <AlertCard key={i} p={p} addingIds={addingIds} onAdd={addToLibrary} />)}</div>
               </div>
@@ -481,7 +481,7 @@ export default function MonitorPage() {
             ) : authorGroups.map((g) => (
               <div key={g.author}>
                 <div className="text-[11.5px] text-[var(--text-3)] mb-1.5">
-                  <span className="text-[var(--gen)] font-medium">New from</span> · {g.author}
+                  <span className="text-[var(--gen-text)] font-medium">New from</span> {g.author}
                 </div>
                 <div className="space-y-2">{g.papers.map((p, i) => <AlertCard key={i} p={p} addingIds={addingIds} onAdd={addToLibrary} />)}</div>
               </div>
@@ -506,7 +506,7 @@ export default function MonitorPage() {
             <div className="bg-[var(--nuance-dim)] border border-[var(--nuance-line)] rounded-[var(--r-lg)] p-3.5 flex items-start gap-2.5">
               <AlertCircle size={15} className="text-[var(--nuance)] mt-0.5 shrink-0" />
               <div className="text-[12.5px] text-[var(--text-2)] leading-relaxed">
-                {sourcesFailed.join(" and ")} {sourcesFailed.length === 1 ? "was" : "were"} unavailable this scan — results shown are from the sources that responded.
+                {sourcesFailed.join(" and ")} {sourcesFailed.length === 1 ? "was" : "were"} unavailable this scan. The results are from the sources that responded.
               </div>
             </div>
           )}
@@ -524,7 +524,7 @@ export default function MonitorPage() {
                 <div className="flex items-center gap-2 mb-3">
                   <h2 className="text-[14px] font-semibold text-[var(--text-1)]">{digest.topic}</h2>
                   <span className="text-[11.5px] text-[var(--text-3)]">
-                    {digest.papers_relevant} relevant · {digest.papers_found} found
+                    {digest.papers_relevant} relevant of {digest.papers_found} found
                   </span>
                 </div>
 
@@ -533,7 +533,7 @@ export default function MonitorPage() {
                 ) : strong.length === 0 ? (
                   <>
                     <div className="text-[12px] text-[var(--text-3)] mb-2.5">
-                      No close matches — showing broader field papers below.
+                      No close matches. These are broader papers from the field.
                     </div>
                     <div className="space-y-2.5">{tangential.map(renderPaper)}</div>
                   </>
@@ -543,7 +543,7 @@ export default function MonitorPage() {
                     {tangential.length > 0 && (
                       <div>
                         <button onClick={() => setShowTangential((s) => ({ ...s, [di]: !s[di] }))}
-                          className="text-[12px] text-[var(--gen)] font-medium hover:underline my-1">
+                          className="text-[12px] text-[var(--gen-text)] font-medium hover:underline my-1">
                           {showTangential[di] ? "Hide" : "Show"} {tangential.length} broader field match{tangential.length !== 1 ? "es" : ""}
                         </button>
                         {showTangential[di] && (

@@ -34,7 +34,7 @@ function AnswerMd({ text }: { text: string }) {
   const md = (raw: string) =>
     escHtml(raw)
       .replace(/\*\*(.+?)\*\*/g, '<strong class="text-[var(--text-1)] font-semibold">$1</strong>')
-      .replace(/`(.+?)`/g, '<code class="mono text-[11px] bg-[var(--surface-3)] px-1 py-0.5 rounded text-[var(--gen)]">$1</code>');
+      .replace(/`(.+?)`/g, '<code class="mono text-[11px] bg-[var(--surface-3)] px-1 py-0.5 rounded text-[var(--gen-text)]">$1</code>');
   return (
     <div className="text-[13.5px] text-[var(--text-1)] leading-[1.7] space-y-1.5">
       {text.split("\n").map((line, i) => {
@@ -82,7 +82,7 @@ const TIER_STYLES: Record<string, { label: string; color: string; bg: string }> 
 function TierBadge({ tier }: { tier?: string }) {
   const t = TIER_STYLES[tier || "tangential"] || TIER_STYLES.tangential;
   return (
-    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium"
       style={{ color: t.color, background: t.bg }}>
       {t.label}
     </span>
@@ -100,7 +100,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <mark key={i} className="bg-[var(--gen-dim)] text-[var(--gen)] rounded-[2px] px-0.5 not-italic font-medium">{part}</mark>
+          <mark key={i} className="bg-[var(--gen-dim)] text-[var(--gen-text)] rounded-[2px] px-0.5 not-italic font-medium">{part}</mark>
         ) : part
       )}
     </>
@@ -121,12 +121,12 @@ function PaperResult({ title, passages, query, topMatch = false }: { title: stri
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
             {topMatch && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium text-[var(--gen)] bg-[var(--gen-dim)] border border-[var(--gen-line)]">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium text-[var(--gen-text)] bg-[var(--gen-dim)] border border-[var(--gen-line)]">
                 Top match
               </span>
             )}
             <TierBadge tier={best.relevance_tier} />
-            <span className="text-[10.5px] text-[var(--text-4)] capitalize">
+            <span className="text-[11px] text-[var(--text-4)] capitalize">
               {best.section || "general"}
             </span>
           </div>
@@ -146,7 +146,7 @@ function PaperResult({ title, passages, query, topMatch = false }: { title: stri
             {i > 0 && (
               <div className="flex items-center gap-1.5 mb-1.5">
                 <TierBadge tier={s.relevance_tier} />
-                <span className="text-[10.5px] text-[var(--text-4)] capitalize">{s.section || "general"}</span>
+                <span className="text-[11px] text-[var(--text-4)] capitalize">{s.section || "general"}</span>
               </div>
             )}
             <p className="text-[13.5px] text-[var(--text-2)] leading-[1.7]">
@@ -160,7 +160,7 @@ function PaperResult({ title, passages, query, topMatch = false }: { title: stri
       {passages.length > 2 && (
         <button
           onClick={() => setExpanded((e) => !e)}
-          className="w-full flex items-center justify-center gap-1.5 py-2.5 border-t border-[var(--line)] text-[12px] text-[var(--gen)] font-medium t-all hover:bg-[var(--surface-2)]"
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 border-t border-[var(--line)] text-[12px] text-[var(--gen-text)] font-medium t-all hover:bg-[var(--surface-2)]"
         >
           {expanded ? <><ChevronUp size={13} /> Show less</> : <><ChevronDown size={13} /> Show {passages.length - 2} more passage{passages.length - 2 !== 1 ? "s" : ""}</>}
         </button>
@@ -197,7 +197,7 @@ function ExchangeCard({ exchange, onSynthesize }: {
     <div className="mb-8">
       {/* Query */}
       <div className="flex justify-end mb-4">
-        <div className="max-w-[80%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-[var(--gen)] text-white text-[14px] leading-[1.6]">
+        <div className="max-w-[80%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-[var(--gen-solid)] text-white text-[14px] leading-[1.6]">
           {exchange.question}
         </div>
       </div>
@@ -207,11 +207,11 @@ function ExchangeCard({ exchange, onSynthesize }: {
         <div className="mb-4">
           {exchange.synthAnswer ? (
             <div className="rounded-[var(--r-lg)] border border-[var(--gen-line)] bg-[var(--gen-dim)] p-4">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--gen)] uppercase tracking-wider mb-2 font-medium">
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--gen-text)] first-letter:uppercase mb-2 font-medium">
                 <Sparkles size={11} /> Answer
               </div>
               <AnswerMd text={exchange.synthAnswer} />
-              <div className="text-[10.5px] text-[var(--text-4)] mt-2.5">Grounded in the passages below.</div>
+              <div className="text-[11px] text-[var(--text-4)] mt-2.5">Grounded in the passages below.</div>
             </div>
           ) : exchange.synthLoading ? (
             <div className="flex items-center gap-2.5 text-[13px] text-[var(--text-3)] py-1 pl-1">
@@ -222,7 +222,7 @@ function ExchangeCard({ exchange, onSynthesize }: {
             <div className="text-[12.5px] text-[var(--contra)] pl-1">{exchange.synthError}</div>
           ) : (
             <button onClick={() => onSynthesize(exchange.id, exchange.question, exchange.scopeId)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen)] text-[12.5px] font-medium t-all hover:opacity-90">
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] border border-[var(--gen-line)] bg-[var(--gen-dim)] text-[var(--gen-text)] text-[12.5px] font-medium t-all hover:opacity-90">
               <Sparkles size={13} /> Answer this from the passages
             </button>
           )}
@@ -260,7 +260,7 @@ function ExchangeCard({ exchange, onSynthesize }: {
               return (
                 <button key={g[0].paper_id}
                   onClick={() => setPaperFilter(on ? null : g[0].paper_id)}
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] border t-all ${on ? "bg-[var(--gen-dim)] text-[var(--gen)] border-[var(--gen-line)]" : "bg-[var(--surface-2)] text-[var(--text-3)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] border t-all ${on ? "bg-[var(--gen-dim)] text-[var(--gen-text)] border-[var(--gen-line)]" : "bg-[var(--surface-2)] text-[var(--text-3)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
                   {title.length > 28 ? title.slice(0, 28) + "…" : title}
                 </button>
               );
@@ -307,10 +307,10 @@ function InputBar({
 
   return (
     <div
-      className={`flex items-center gap-2 rounded-2xl border bg-[var(--surface-1)] t-all shadow-sm ${
+      className={`field flex items-center gap-2 rounded-2xl border bg-[var(--surface-1)] t-all shadow-sm ${
         isHero
-          ? "p-3 border-[var(--line-2)] focus-within:border-[var(--gen-line)] focus-within:shadow-[0_0_0_3px_var(--gen-dim)]"
-          : "p-2.5 border-[var(--line)] focus-within:border-[var(--gen-line)]"
+          ? "p-3 border-[var(--line-2)]"
+          : "p-2.5 border-[var(--line-2)]"
       }`}
     >
       <input
@@ -320,15 +320,17 @@ function InputBar({
         autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && onSubmit()}
-        placeholder={isHero ? "Search your research library…" : "Search again…"}
-        className={`flex-1 bg-transparent text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none ${
+        aria-label="Search your library"
+        placeholder={isHero ? "Ask a question or describe a finding…" : "Search again…"}
+        className={`bare flex-1 min-w-0 bg-transparent text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none ${
           isHero ? "text-[15px] px-1 py-0.5" : "text-[13.5px] px-1"
         }`}
       />
       <button
         onClick={onSubmit}
+        aria-label="Search"
         disabled={submitting || !value.trim()}
-        className={`flex items-center justify-center rounded-[10px] bg-[var(--gen)] text-white t-all hover:opacity-90 disabled:opacity-35 disabled:pointer-events-none shrink-0 ${
+        className={`flex items-center justify-center rounded-[10px] bg-[var(--gen-solid)] text-white t-all hover:opacity-90 disabled:opacity-35 disabled:pointer-events-none shrink-0 ${
           isHero ? "w-10 h-10" : "w-8 h-8"
         }`}
       >
@@ -456,21 +458,15 @@ export default function SearchPage() {
   // ── Empty state: hero centered layout ─────────────────────────────────────
   if (isEmpty) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[calc(100vh-120px)] max-w-[680px] mx-auto px-4">
-        {/* Logo mark */}
+      <div className="flex flex-col items-center justify-center min-h-[calc(100dvh-120px-var(--tabbar))] max-w-[680px] mx-auto px-4">
         <div className="mb-8 flex flex-col items-center gap-4">
-          <div className="w-14 h-14 rounded-[16px] bg-[var(--gen)] flex items-center justify-center shadow-lg"
-            style={{ boxShadow: "0 8px 32px var(--gen-dim), 0 0 0 1px var(--gen-line)" }}>
-            <LogoMark size={26} className="text-white" />
-          </div>
           <div className="text-center">
             <h1 className="font-display text-[28px] text-[var(--text-1)] tracking-tight leading-tight mb-2">
               Search your library
             </h1>
-            <p className="text-[14px] text-[var(--text-3)] max-w-[360px] leading-relaxed">
-              Find relevant passages across all your papers — then synthesize an
-              answer from them when you want one. Retrieved by meaning, reranked
-              for relevance, grounded in your sources.
+            <p className="text-[14px] text-[var(--text-3)] max-w-[440px] leading-relaxed">
+              Finds the passages that match what you mean, not only the words you
+              type. You can then ask for an answer written from those passages.
             </p>
           </div>
         </div>
@@ -499,31 +495,25 @@ export default function SearchPage() {
               }}
               className="text-left px-4 py-3 rounded-[14px] border border-[var(--line)] bg-[var(--surface-1)] text-[13px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:bg-[var(--surface-2)] hover:text-[var(--text-1)] leading-snug group"
             >
-              <span className="text-[var(--gen)] text-[11px] font-medium uppercase tracking-wide block mb-0.5 opacity-0 group-hover:opacity-100 t-all">
-                Try this
-              </span>
               {s}
             </button>
           ))}
         </div>
 
-        <p className="mt-5 text-[11.5px] text-[var(--text-4)] text-center">
-          Semantic search + cross-encoder reranking · finds passages by meaning
-        </p>
       </div>
     );
   }
 
   // ── Conversation state ────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] max-w-[760px]">
+    <div className="flex flex-col h-[calc(100dvh-64px-var(--tabbar))] max-w-[760px]">
       {/* Compact header */}
       <div className="flex items-center justify-between pt-4 pb-3 shrink-0 border-b border-[var(--line)] mb-1">
         <div className="flex items-center gap-2.5">
           <div className="w-6 h-6 rounded-[7px] bg-[var(--gen)] flex items-center justify-center">
             <LogoMark size={13} className="text-white" />
           </div>
-          <span className="text-[13.5px] font-medium text-[var(--text-1)]">Search</span>
+          <h1 className="text-[13.5px] font-medium text-[var(--text-1)]">Search</h1>
           <span className="text-[11.5px] text-[var(--text-4)]">
             {exchanges.length} exchange{exchanges.length !== 1 ? "s" : ""}
           </span>
@@ -532,7 +522,7 @@ export default function SearchPage() {
           <select
             value={scopeId || ""}
             onChange={(e) => setScopeId(e.target.value || null)}
-            title="Scope of search and answers"
+            aria-label="Search in"
             className="text-[12px] bg-[var(--surface-2)] border border-[var(--line)] rounded-[var(--r-md)] px-2.5 py-1.5 text-[var(--text-1)] focus:outline-none focus:border-[var(--gen-line)] t-all max-w-[170px]"
           >
             <option value="">Whole library</option>
@@ -566,7 +556,7 @@ export default function SearchPage() {
           size="default"
         />
         <p className="text-[11px] text-[var(--text-4)] mt-2 px-1">
-          Semantic search + reranking · ordered by relevance, not just keywords
+          Ordered by how well each passage matches your question
         </p>
       </div>
     </div>

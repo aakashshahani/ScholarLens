@@ -11,7 +11,7 @@ import { Check, Download, LogOut, ShieldOff, Mail, Trash2 } from "lucide-react";
 const inputCls =
   "w-full bg-[var(--surface-1)] border border-[var(--line-2)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[14px] text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none t-all focus:border-[var(--gen-line)]";
 const primaryBtn =
-  "flex items-center justify-center gap-2 py-2.5 px-5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none";
+  "flex items-center justify-center gap-2 py-2.5 px-5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none";
 const ghostBtn =
   "flex items-center gap-1.5 py-2.5 px-4 rounded-[var(--r-md)] border border-[var(--line-2)] text-[var(--text-2)] text-[13px] t-all hover:text-[var(--text-1)] hover:border-[var(--text-3)] disabled:opacity-40 disabled:pointer-events-none";
 
@@ -171,7 +171,7 @@ export default function SettingsPage() {
       const r = await api.testDigest();
       if (r.email_sent) {
         setTestDigestState("sent");
-        setTestDigestMsg(`Digest sent — ${r.papers_relevant} relevant papers across ${r.topics_scanned} topic${r.topics_scanned !== 1 ? "s" : ""}.`);
+        setTestDigestMsg(`Digest sent: ${r.papers_relevant} relevant papers across ${r.topics_scanned} topic${r.topics_scanned !== 1 ? "s" : ""}.`);
       } else {
         setTestDigestState("error");
         setTestDigestMsg(r.email_error || "Email not delivered.");
@@ -201,12 +201,12 @@ export default function SettingsPage() {
       <Card className="mb-5">
         <SectionLabel>Anthropic API key</SectionLabel>
         <p className="text-[13px] text-[var(--text-2)] mb-2 leading-[1.5]">
-          Bring your own key to run any model, uncapped — billed to your Anthropic account.
+          Bring your own key to run any model, without limits. Anthropic bills your account.
           It&apos;s stored encrypted and never shown back. Without a key you&apos;re on the free tier below.
         </p>
         <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer"
-          className="inline-block mb-4 text-[12.5px] text-[var(--gen)] hover:underline">
-          Get an API key from the Anthropic console →
+          className="inline-block mb-4 text-[12.5px] text-[var(--gen-text)] hover:underline">
+          Get an API key from the Anthropic console
         </a>
 
         {hasKey && (
@@ -220,6 +220,7 @@ export default function SettingsPage() {
 
         <input
           type="password"
+          aria-label="Anthropic API key"
           value={keyInput}
           onChange={(e) => { setKeyInput(e.target.value); setTestState("idle"); setTestMsg(""); }}
           placeholder={hasKey ? "Paste a new key to replace…" : "sk-ant-…"}
@@ -248,7 +249,7 @@ export default function SettingsPage() {
         <SectionLabel>Model</SectionLabel>
         <p className="text-[13px] text-[var(--text-2)] mb-3 leading-[1.5]">
           {hasKey
-            ? "Pick any model — runs on your key."
+            ? "Pick any model. It runs on your key."
             : "The free tier runs Haiku. Sonnet is limited, and Opus needs your own key."}
         </p>
         <div className="space-y-2">
@@ -256,8 +257,8 @@ export default function SettingsPage() {
             const locked = !hasKey && m.tier === "opus";
             const selected = s.model === m.id;
             const note =
-              !hasKey && m.tier === "sonnet" ? ` · ${sonnetLeft} of ${s.free_sonnet_limit} free left`
-              : !hasKey && m.tier === "opus" ? " · needs your key"
+              !hasKey && m.tier === "sonnet" ? `, ${sonnetLeft} of ${s.free_sonnet_limit} free left`
+              : !hasKey && m.tier === "opus" ? ", needs your key"
               : "";
             return (
               <button
@@ -271,7 +272,7 @@ export default function SettingsPage() {
                 <span className="text-[13.5px] text-[var(--text-1)]">
                   {m.label}<span className="text-[var(--text-3)]">{note}</span>
                 </span>
-                {selected && <Check size={15} className="text-[var(--gen)]" />}
+                {selected && <Check size={15} className="text-[var(--gen-text)]" />}
               </button>
             );
           })}
@@ -294,7 +295,7 @@ export default function SettingsPage() {
       <Card className="mb-5">
         <SectionLabel>Library name</SectionLabel>
         <div className="flex gap-2">
-          <input value={libName} onChange={(e) => setLibName(e.target.value)} className={inputCls} />
+          <input aria-label="Library name" value={libName} onChange={(e) => setLibName(e.target.value)} className={inputCls} />
           <button onClick={saveLib} className={primaryBtn}>{libSaved ? "Saved" : "Save"}</button>
         </div>
       </Card>
@@ -312,6 +313,7 @@ export default function SettingsPage() {
             <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-4)]" />
             <input
               type="email"
+              aria-label="Digest email"
               value={digestEmail}
               onChange={(e) => setDigestEmail(e.target.value)}
               placeholder="you@example.com"
