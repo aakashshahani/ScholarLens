@@ -25,6 +25,8 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated, NamedTuple
 
+import anyio
+import psycopg2
 import psycopg2.errors
 from anthropic import APIError
 from fastapi import (
@@ -557,6 +559,22 @@ class MonitorTopicRequest(Body):
 
 # ── Background task helper ───────────────────────────────────
 
+# Slow work (AI calls, reading PDFs) has its own threads. In the shared ones, 40 slow jobs held
+# every thread and nobody could even open their library.
+_JOB_THREADS = anyio.CapacityLimiter(16)
+
+
+async def _in_job_thread(fn, *args):
+    return await anyio.to_thread.run_sync(fn, *args, limiter=_JOB_THREADS)
+
+
+def _reanalyze_bg(job_id: str, paper_id: str, api_key: str | None, model: str):
+    try:
+        _analyze_paper_bg(paper_id, api_key, model, True)
+    finally:
+        _finish_job(job_id, None)
+
+
 def _analyze_paper_bg(paper_id: str, api_key: str | None = None, model: str | None = None,
                       force: bool = False):
     """Background task for paper analysis. Runs on the caller's BYOK key when
@@ -881,9 +899,10 @@ def test_api_key(request: Request, req: TestKeyRequest, user: User = Depends(aut
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 @limiter.exempt
-def health_root():
+async def health_root():
     """Is the process up? For Render's probe, which restarts the service when this fails, so it
-    leaves the database out: a restart can't fix that. /api/ready checks it."""
+    leaves the database out: a restart can't fix that. /api/ready checks it. `async`, so it needs
+    no thread: with every thread busy it would answer late, and the restart would lose their work."""
     return {"status": "ok"}
 
 
@@ -1190,7 +1209,7 @@ async def upload_paper(
     user_key = authlib.resolve_user_api_key(user)
     model = await run_in_threadpool(_resolve_model_and_meter, user)
     try:
-        status, paper = await run_in_threadpool(
+        status, paper = await _in_job_thread(
             _ingest_upload, content, file.filename, user, user_key, model)
     except _UploadRejected as e:
         raise HTTPException(status_code=e.status_code, detail=e.message) from None
@@ -1204,7 +1223,7 @@ async def upload_paper(
         }
 
     # Analyze in background (parallel — ~5x faster than sequential loop)
-    background_tasks.add_task(_analyze_paper_bg, paper.id, user_key, model)
+    background_tasks.add_task(_in_job_thread, _analyze_paper_bg, paper.id, user_key, model)
     _invalidate_library_caches()
 
     return {
@@ -1225,14 +1244,17 @@ def reanalyze_paper(request: Request, paper_id: str, background_tasks: Backgroun
                     user: User = Depends(authlib.get_current_user)):
     """Re-run analysis on an already-ingested paper."""
     _require_owned_paper(paper_id, user)
-    # Meter first: a 402 must not leave the paper with its claims wiped.
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
+    # Meter first: a 402 must not leave the paper with its claims wiped. As a job, so that asking
+    # again while it runs joins it: three clicks used to pay for and store three analyses.
+    job_id, created, prepared = _start_job(user.id, f"analysis:{paper_id}", None, lambda: _key_and_model(user))
+    if not created:
+        return {"id": paper_id, "status": "analyzing"}
+    api_key, model = prepared
     # Invalidate cached claims + their relationships so they're freshly derived
     claim_ids = [c.id for c in db.get_claims_for_paper(paper_id)]
     db.delete_claims_for_paper(paper_id)
     db.delete_relationships_for_claims(claim_ids)
-    background_tasks.add_task(_analyze_paper_bg, paper_id, api_key, model, True)
+    background_tasks.add_task(_in_job_thread, _reanalyze_bg, job_id, paper_id, api_key, model)
     _invalidate_library_caches()
     return {"id": paper_id, "status": "analyzing"}
 
@@ -1457,7 +1479,7 @@ def ask_question(request: Request, req: AskRequest,
         return {"job_id": job_id, "status": "running"}
     api_key, model = prepared
     background_tasks.add_task(
-        _ask_bg, job_id, req.question, req.paper_id,
+        _in_job_thread, _ask_bg, job_id, req.question, req.paper_id,
         _owned_ids(user), api_key, model, _cache_key, history,
     )
     return {"job_id": job_id, "status": "running"}
@@ -1645,7 +1667,7 @@ def run_contradictions(request: Request, req: ContradictionRequest,
         return {"job_id": job_id, "status": "running"}
     api_key, model = prepared
     background_tasks.add_task(
-        _contradiction_bg, job_id, scope,
+        _in_job_thread, _contradiction_bg, job_id, scope,
         req.similarity_threshold, req.max_pairs, api_key, model, user.id,
     )
     return {"job_id": job_id, "status": "running"}
@@ -1750,7 +1772,7 @@ def generate_hypotheses(request: Request, req: HypothesisRequest,
         return {"job_id": job_id, "status": "running"}
     api_key, model = prepared
     background_tasks.add_task(
-        _hypothesis_bg, job_id, req.research_question, scope,
+        _in_job_thread, _hypothesis_bg, job_id, req.research_question, scope,
         req.num_hypotheses, req.refresh, api_key, model, user.id,
     )
     return {"job_id": job_id, "status": "running"}
@@ -1886,7 +1908,7 @@ def import_add(
     )
 
     # Analyze in background
-    background_tasks.add_task(_analyze_paper_bg, paper.id, user_key, model)
+    background_tasks.add_task(_in_job_thread, _analyze_paper_bg, paper.id, user_key, model)
     _invalidate_library_caches()
 
     return {
@@ -1973,7 +1995,7 @@ def monitor_scan(request: Request, req: MonitorRequest,
         return {"job_id": job_id, "status": "running"}
     api_key, model = prepared
     background_tasks.add_task(
-        _monitor_scan_bg, job_id, topics, recipient,
+        _in_job_thread, _monitor_scan_bg, job_id, topics, recipient,
         req.max_per_source, req.relevance_threshold,
         user.id, api_key, model,
     )
@@ -2127,7 +2149,7 @@ def scan_citations(request: Request, background_tasks: BackgroundTasks,
     job_id, created, _ = _start_job(user.id, "citations")
     if not created:
         return {"job_id": job_id, "status": "running"}
-    background_tasks.add_task(_citations_bg, job_id, user.id)
+    background_tasks.add_task(_in_job_thread, _citations_bg, job_id, user.id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -2147,7 +2169,7 @@ def scan_authors(request: Request, background_tasks: BackgroundTasks,
     job_id, created, _ = _start_job(user.id, "author_scan")
     if not created:
         return {"job_id": job_id, "status": "running"}
-    background_tasks.add_task(_author_scan_bg, job_id, user.id)
+    background_tasks.add_task(_in_job_thread, _author_scan_bg, job_id, user.id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -2492,7 +2514,7 @@ def detect_clusters(request: Request, req: ClusterRequest,
     if not created:
         return {"job_id": job_id, "status": "running"}
     api_key, model = prepared
-    background_tasks.add_task(_cluster_bg, job_id, scope, api_key, model, user.id)
+    background_tasks.add_task(_in_job_thread, _cluster_bg, job_id, scope, api_key, model, user.id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -2705,7 +2727,7 @@ async def upload_papers_batch(
         try:
             content = await _read_pdf_upload(file)
             model = await run_in_threadpool(_resolve_model_and_meter, user)
-            status, paper = await run_in_threadpool(
+            status, paper = await _in_job_thread(
                 _ingest_upload, content, file.filename, user, user_key, model)
         except _UploadRejected as e:
             results.append({"filename": name, "status": "error", "message": e.message})
@@ -2724,7 +2746,7 @@ async def upload_papers_batch(
                             "id": paper.id, "title": paper.title,
                             "message": f"Already in library: \"{paper.title}\""})
             continue
-        background_tasks.add_task(_analyze_paper_bg, paper.id, user_key, model)
+        background_tasks.add_task(_in_job_thread, _analyze_paper_bg, paper.id, user_key, model)
         results.append({"filename": name, "status": "analyzing",
                         "id": paper.id, "title": paper.title})
 
