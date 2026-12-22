@@ -13,9 +13,12 @@ A researcher configures their topics once, and ScholarLens watches the field for
 """
 
 import html as _html
+import logging
 import os
 import re
 import smtplib
+import socket
+import ssl
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -28,6 +31,28 @@ from agents.paper_import import ImportResult, PaperImporter
 from config import settings
 from db import Database
 from utils import VectorStore, llm
+
+log = logging.getLogger(__name__)
+
+SMTP_ADDRESS = ("smtp.gmail.com", 587)
+_email_check: dict = {"at": 0.0, "problem": None}
+_EMAIL_CHECK_TTL_S = 600
+
+
+def email_problem() -> str | None:
+    """Why this server can't send digests, or None if it can. Some hosts block the mail port
+    (Render's free plan does), and only trying it shows that. Remembered for ten minutes."""
+    if not os.getenv("GMAIL_USER") or not os.getenv("GMAIL_APP_PASSWORD"):
+        return "Email isn't set up on this server, so digests can't be sent."
+    if not _email_check["at"] or time.monotonic() - _email_check["at"] > _EMAIL_CHECK_TTL_S:
+        try:
+            socket.create_connection(SMTP_ADDRESS, timeout=4).close()
+            problem = None
+        except OSError as e:
+            log.error("the mail server can't be reached from this host: %s", type(e).__name__)
+            problem = "This server can't reach the mail service, so digests can't be sent."
+        _email_check.update(at=time.monotonic(), problem=problem)
+    return _email_check["problem"]
 
 
 @dataclass
@@ -68,7 +93,7 @@ MAX_RELEVANT_PER_TOPIC = 10  # cap kept papers so the digest stays readable
 
 class MonitoringAgent:
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Anthropic(timeout=llm.CLAUDE_TIMEOUT_S)
         self.db = Database()
         self.vector_store = VectorStore()
         self.importer = PaperImporter()
@@ -79,7 +104,7 @@ class MonitoringAgent:
         """Per-request Anthropic client: the caller's BYOK key when provided,
         else the shared server client. Built per call, never stored on self,
         so it is safe under concurrent (threadpool) use."""
-        return Anthropic(api_key=api_key) if api_key else self.client
+        return Anthropic(api_key=api_key, timeout=llm.CLAUDE_TIMEOUT_S) if api_key else self.client
 
     def scan_topic(
         self,
@@ -188,7 +213,7 @@ class MonitoringAgent:
         try:
             order = self.vector_store.rerank(query, docs)  # [(idx, score)] best-first
         except Exception as e:  # noqa: BLE001 — degrade to cosine if reranker is down
-            print(f"[monitor] rerank unavailable, falling back to cosine: {e}")
+            log.warning(f"[monitor] rerank unavailable, falling back to cosine: {e}")
             return self._score_relevance_cosine(candidates, lib_ids)
 
         kept = [(i, s) for i, s in order if s >= RERANK_KEEP][:MAX_RELEVANT_PER_TOPIC]
@@ -216,7 +241,7 @@ class MonitoringAgent:
         try:
             embeddings = self.vector_store.embed_texts(abstracts)
         except Exception as e:  # noqa: BLE001
-            print(f"[monitor] reason embed failed: {e}")
+            log.warning(f"[monitor] reason embed failed: {e}")
             return [default] * len(abstracts)
         nearest: list[str | None] = []
         for emb in embeddings:
@@ -272,7 +297,7 @@ class MonitoringAgent:
                         if avg_sim >= threshold:
                             matches.append((paper, avg_sim, results[0].paper_id))
                 except Exception as e:
-                    print(f"[monitor] scoring failed for '{paper.title[:40]}': {e}")
+                    log.warning(f"[monitor] scoring failed for '{paper.title[:40]}': {e}")
                     continue
             try:
                 titles = self.db.get_paper_titles(list({pid for _, _, pid in matches}))
@@ -285,7 +310,7 @@ class MonitoringAgent:
                     relevance_reason=f"Related to: {titles.get(pid, 'unknown')}",
                 ))
         except Exception as e:
-            print(f"[monitor] batch embed failed: {e}")
+            log.warning(f"[monitor] batch embed failed: {e}")
             return [ScoredPaper(paper=p, relevance_score=0.4,
                                relevance_reason="Relevance scoring unavailable")
                     for p in papers]
@@ -341,7 +366,7 @@ class MonitoringAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"Digest summary failed: {e}")
+            log.warning(f"Digest summary failed: {e}")
             return papers_text
 
     def send_digest_email(
@@ -349,14 +374,10 @@ class MonitoringAgent:
         recipient: str,
         results: list[DigestResult],
         summary: str,
-    ) -> bool:
-        """Send the digest via Gmail SMTP."""
+    ) -> None:
+        """Send the digest via Gmail SMTP. Raises when it can't."""
         gmail_user = os.getenv("GMAIL_USER", "")
         gmail_password = os.getenv("GMAIL_APP_PASSWORD", "")
-        if not gmail_user or not gmail_password:
-            print("GMAIL_USER or GMAIL_APP_PASSWORD not set, skipping email")
-            return False
-
         total_papers = sum(r.papers_relevant for r in results)
         topics = ", ".join(r.topic for r in results if r.scored_papers)
 
@@ -417,17 +438,32 @@ class MonitoringAgent:
         msg["From"] = f"ScholarLens <{gmail_user}>"
         msg["To"] = recipient
         msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP(*SMTP_ADDRESS, timeout=15) as server:
+            server.ehlo()
+            server.starttls(context=ssl.create_default_context())  # the default doesn't check the certificate
+            server.login(gmail_user, gmail_password)
+            server.sendmail(gmail_user, recipient, msg.as_string())
+        log.info("digest emailed")
+
+    def _email_digest(self, recipient: str, results: list[DigestResult], **llm_args) -> tuple[bool, str | None]:
+        """Email the digest: (sent, why not). Asks whether email can work before paying for a
+        summary that only the email shows."""
+        problem = email_problem()
+        if problem:
+            return False, problem
+        if any(r.scored_papers for r in results):
+            summary = self.generate_digest_summary(results, **llm_args)
+        else:
+            summary = "No new relevant papers found in today's scan."
         try:
-            with smtplib.SMTP("smtp.gmail.com", 587) as server:
-                server.ehlo()
-                server.starttls()
-                server.login(gmail_user, gmail_password)
-                server.sendmail(gmail_user, recipient, msg.as_string())
-            print(f"Digest email sent via Gmail to {recipient}")
-            return True
-        except Exception as e:
-            print(f"Gmail send failed: {e}")
-            return False
+            self.send_digest_email(recipient, results, summary)
+        except smtplib.SMTPAuthenticationError:
+            log.error("digest not sent: Gmail refused the sign-in")
+            return False, "Gmail refused this server's sign-in, so the digest wasn't sent."
+        except (OSError, smtplib.SMTPException) as e:
+            log.error("digest not sent: %s", type(e).__name__)
+            return False, "The email couldn't be delivered. Your scan results are saved on the Monitor page."
+        return True, None
 
 
     @staticmethod
@@ -496,7 +532,7 @@ class MonitoringAgent:
             try:
                 citers = self.importer.s2.citing_papers(ref, max_results=max_per_paper * 2)
             except Exception as e:  # noqa: BLE001
-                print(f"[monitor] citations failed for {paper['title'][:40]}: {e}")
+                log.warning(f"[monitor] citations failed for {paper['title'][:40]}: {e}")
                 continue
             new = [c for c in citers if c.title.lower().strip()[:60] not in lib_titles][:max_per_paper]
             if new:
@@ -517,7 +553,7 @@ class MonitoringAgent:
             try:
                 papers = self.importer.s2.author_recent_papers(name, max_results=max_per_author * 2)
             except Exception as e:  # noqa: BLE001
-                print(f"[monitor] author scan failed for {name}: {e}")
+                log.warning(f"[monitor] author scan failed for {name}: {e}")
                 continue
             new = [p for p in papers if p.title.lower().strip()[:60] not in lib_titles][:max_per_author]
             if new:
@@ -573,19 +609,9 @@ class MonitoringAgent:
                 kept.append(result)  # needed for the digest email
             # else: drop the reference; the loop holds nothing across topics
 
-        email_sent = False
-        email_error: str | None = None
+        email_sent, email_error = False, None
         if recipient and any(r.scored_papers for r in kept):
-            summary = self.generate_digest_summary(kept, api_key=api_key, model=model)
-            if not os.getenv("GMAIL_USER") or not os.getenv("GMAIL_APP_PASSWORD"):
-                email_error = "Email is not configured on the server (GMAIL_USER / GMAIL_APP_PASSWORD missing)."
-            else:
-                try:
-                    email_sent = self.send_digest_email(recipient, kept, summary)
-                    if not email_sent:
-                        email_error = "Email send failed — check GMAIL_USER and GMAIL_APP_PASSWORD in server config."
-                except Exception as e:  # noqa: BLE001
-                    email_error = f"Email failed: {e}"
+            email_sent, email_error = self._email_digest(recipient, kept, api_key=api_key, model=model)
 
         return kept, email_sent, email_error, sorted(failed_sources)
 
@@ -624,28 +650,8 @@ class MonitoringAgent:
             )
             results.append(result)
 
-        # Only generate LLM summary when actually sending an email.
-        # Manual scans show a paper list in the UI — the summary is never
-        # displayed there, so generating it wastes RAM and burns an action.
-        if recipient and any(r.scored_papers for r in results):
-            summary = self.generate_digest_summary(results, api_key=api_key, model=model)
-        elif recipient:
-            summary = "No new relevant papers found in today's scan."
-        else:
-            summary = ""
-
-        # Send email if configured, and report what actually happened.
-        email_sent = False
-        email_error: str | None = None
+        email_sent, email_error = False, None
         if recipient:
-            if not os.getenv("GMAIL_USER") or not os.getenv("GMAIL_APP_PASSWORD"):
-                email_error = "Email is not configured on the server (GMAIL_USER / GMAIL_APP_PASSWORD missing)."
-            else:
-                try:
-                    email_sent = self.send_digest_email(recipient, results, summary)
-                    if not email_sent:
-                        email_error = "Email send failed — check GMAIL_USER and GMAIL_APP_PASSWORD in server config."
-                except Exception as e:  # noqa: BLE001
-                    email_error = f"Email failed: {e}"
+            email_sent, email_error = self._email_digest(recipient, results, api_key=api_key, model=model)
 
         return results, email_sent, email_error, sorted(failed_sources)
