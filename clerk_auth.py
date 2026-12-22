@@ -16,9 +16,11 @@ a user's data):
   3. neither                                    -> create a new Clerk-backed row
 """
 
+import logging
 import threading
 
 import jwt
+import psycopg2.errors
 from fastapi import HTTPException, Request
 from jwt import PyJWKClient
 
@@ -26,6 +28,7 @@ from config import settings
 from db.database import Database, User
 
 _db = Database()
+log = logging.getLogger(__name__)
 
 # PyJWKClient caches Clerk's signing keys internally; build it once, lazily.
 _jwks_lock = threading.Lock()
@@ -69,7 +72,7 @@ def verify_token(token: str) -> dict:
     except jwt.PyJWTError as e:
         # The library's message says which check failed (expiry, issuer,
         # signature); useful in the log, not something to tell the caller.
-        print(f"[clerk] token rejected: {e}")
+        log.warning("[clerk] token rejected: %s", e)
         raise HTTPException(401, "Invalid session") from None
 
 
@@ -115,8 +118,8 @@ def _email_from_claims(claims: dict) -> str | None:
                 for a in addrs:
                     if a.get("email_address") and _verified(a):
                         return a["email_address"]
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            log.warning("[clerk] email lookup failed: %s", e)
     return None
 
 
@@ -140,6 +143,7 @@ def get_current_user_clerk(request: Request) -> User:
             "Could not determine this account's email. Add an 'email' claim to "
             "the Clerk JWT template, or set CLERK_SECRET_KEY on the server.",
         )
+    email = email.lower().strip()  # how password accounts are stored, or the link below misses them
 
     # 2. Link to an existing internal row by email — this is what preserves a
     #    pre-Clerk user's library.
@@ -148,5 +152,12 @@ def get_current_user_clerk(request: Request) -> User:
         _db.link_clerk_id(existing.id, clerk_id)
         return _db.get_user_by_clerk_id(clerk_id) or existing
 
-    # 3. Brand-new account.
-    return _db.create_user_for_clerk(email, clerk_id)
+    # 3. Brand-new account. A first page load sends several requests at once, so another one
+    #    may have just created it.
+    try:
+        return _db.create_user_for_clerk(email, clerk_id)
+    except psycopg2.errors.UniqueViolation:
+        user = _db.get_user_by_clerk_id(clerk_id)
+        if not user:
+            raise
+        return user
