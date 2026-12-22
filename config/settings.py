@@ -63,9 +63,9 @@ class Settings:
     # of these. Validated on settings update so an arbitrary string can't slip
     # through and break every call.
     ALLOWED_MODELS = {
-        "claude-haiku-4-5-20251001": {"label": "Haiku — fastest, cheapest", "tier": "haiku"},
-        "claude-sonnet-4-6":         {"label": "Sonnet — balanced",         "tier": "sonnet"},
-        "claude-opus-4-8":           {"label": "Opus — most capable",       "tier": "opus"},
+        "claude-haiku-4-5-20251001": {"label": "Haiku (fastest, cheapest)", "tier": "haiku"},
+        "claude-sonnet-4-6":         {"label": "Sonnet (balanced)",         "tier": "sonnet"},
+        "claude-opus-4-8":           {"label": "Opus (most capable)",       "tier": "opus"},
     }
     # Free Sonnet actions allowed on the SERVER key before BYOK is required.
     free_sonnet_limit: int = field(default_factory=lambda: _env_int("FREE_SONNET_LIMIT", 2))
