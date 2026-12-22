@@ -98,6 +98,118 @@ class Hypothesis:
         return Hypothesis(**kwargs)
 
 
+# ── The steps of a generation that need no database or model ─
+
+def _build_prompt(grounding: str, context: str, research_question: str | None, count: int) -> str:
+    if research_question:
+        question = (
+            f"\nThe researcher's specific question: {research_question}\n"
+            f"Focus hypotheses on this question, grounded in the conflicts above.\n"
+        )
+    else:
+        question = (
+            "\nNo specific question given. Identify the most promising "
+            "research directions from the conflicts and gaps above.\n"
+        )
+    return (
+        "You are a research hypothesis generator.\n\n"
+        + (_FROM_CONFLICTS if grounding == "detected_conflicts" else _FROM_GAPS)
+        + context
+        + question
+        + f"\nGenerate exactly {count} hypotheses.\n\n"
+        + _OUTPUT_FORMAT
+    )
+
+
+_FROM_CONFLICTS = (
+    "You are given DETECTED CONFLICTS between claims in a research library. "
+    "Each conflict has a short label like [CONFLICT_1], [CONFLICT_2], etc. "
+    "Generate hypotheses that explain, resolve, or exploit these tensions. "
+    "For each hypothesis, include a 'source_conflict_ids' field listing the "
+    "conflict labels (e.g. ['CONFLICT_1', 'CONFLICT_3']) that the hypothesis "
+    "draws from. Only cite labels that appear in the conflict list — do not "
+    "invent labels. Do NOT reference conflict labels in your rationale prose — "
+    "refer to the papers and claims by their actual titles and content instead.\n\n"
+    "DETECTED CONFLICTS:\n\n"
+)
+_FROM_GAPS = (
+    "No cross-paper conflicts have been detected yet (run a contradiction scan "
+    "to enable conflict-grounded hypotheses). Using single-paper research gaps "
+    "as the grounding input instead.\n\n"
+    "RESEARCH GAPS FROM LIBRARY:\n\n"
+)
+_OUTPUT_FORMAT = (
+    "Return ONLY valid JSON: a list of objects with these fields:\n"
+    '- "statement": the hypothesis in one clear sentence\n'
+    '- "rationale": 2-3 sentences explaining why this hypothesis is '
+    "worth testing, referencing specific papers or conflicts\n"
+    '- "source_conflict_ids": list of conflict ID strings this '
+    "hypothesis draws from (empty list if grounding is single_paper_gaps)\n"
+    '- "supporting_papers": list of {"title": "paper title", '
+    '"relevant_finding": "what from this paper supports the hypothesis"}\n'
+    '- "methodology": 2-3 sentences describing how to test this\n'
+    '- "challenges": list of 2-3 predicted obstacles\n\n'
+    "No preamble, no markdown fences, no text outside the JSON.\n"
+    "Do NOT include novelty or impact fields — those are computed separately."
+)
+
+
+def _usable_items(parsed) -> list[dict]:
+    """The model was asked for a JSON list of objects; accept a wrapping object too, and drop
+    entries without a statement, so one malformed item can't throw away a paid-for generation."""
+    if isinstance(parsed, dict):
+        parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
+    return [
+        it for it in (parsed if isinstance(parsed, list) else [])
+        if isinstance(it, dict) and str(it.get("statement") or "").strip()
+    ]
+
+
+def _cited_conflicts(item: dict, label_to_real: dict[str, str]) -> list[str]:
+    """The relationship ids behind the labels an item cites. Labels the model invented are dropped."""
+    refs = item.get("source_conflict_ids") or []
+    cited: list[str] = []
+    for ref in refs if isinstance(refs, list) else [refs]:
+        # Model may cite as "CONFLICT_1", "[CONFLICT_1]" or just 1 — normalise
+        ref = str(ref).strip().strip("[]").strip()
+        real_id = label_to_real.get(ref if ref.startswith("CONFLICT_") else f"CONFLICT_{ref}")
+        if real_id and real_id not in cited:
+            cited.append(real_id)
+    return cited
+
+
+def _supporting_papers(item: dict, paper_map: dict[str, str]) -> list[dict]:
+    """The papers an item names, with an id when the title is one of the user's."""
+    named = item.get("supporting_papers") or []
+    supporting = []
+    for paper in named if isinstance(named, list) else []:
+        if not isinstance(paper, dict):
+            continue
+        title = str(paper.get("title") or "")
+        supporting.append({
+            "paper_id": paper_map.get(title) or paper_map.get(title.lower().strip(), ""),
+            "title": title,
+            "relevant_finding": str(paper.get("relevant_finding") or ""),
+        })
+    return supporting
+
+
+def _challenges(item: dict) -> list[str]:
+    listed = item.get("challenges") or []
+    return [str(c) for c in (listed if isinstance(listed, list) else [listed]) if c]
+
+
+def _novelty_from(results) -> tuple[float, str]:
+    """Score and tier from the nearest chunk. Nothing to compare against can't be scored."""
+    if not results:
+        return 0.0, "unknown"
+    # VectorStore returns cosine distance (lower = more similar)
+    score = round(min(r.score for r in results), 4)
+    if score > NOVELTY_HIGH:
+        return score, "high"
+    return score, "low" if score < NOVELTY_LOW else "medium"
+
+
 class HypothesisAgent:
     def __init__(self):
         self.client = Anthropic(timeout=llm.CLAUDE_TIMEOUT_S)
@@ -127,13 +239,12 @@ class HypothesisAgent:
     def _gather_conflict_context(
         self,
         paper_ids: list[str] | None,
-    ) -> tuple[str, list[str], str, dict[str, str], dict[str, StoredRelationship]]:
+    ) -> tuple[str, str, dict[str, str], dict[str, StoredRelationship]]:
         """
         Build a structured conflict block from persisted relationships.
 
         Returns:
             context_text   — formatted string fed into the prompt
-            conflict_ids   — list of relationship IDs handed to the model
             grounding      — "detected_conflicts" or "single_paper_gaps"
             label_to_real  — prompt label ("CONFLICT_3") → relationship ID
             rel_by_id      — relationship ID → relationship (for UI labels)
@@ -166,7 +277,6 @@ class HypothesisAgent:
             paper_titles = self.db.get_paper_titles(paper_ids_needed)
 
             parts = []
-            conflict_ids = []
             # label_to_real maps the short label the model sees → real DB ID
             # This prevents UUIDs from leaking into model-generated prose.
             label_to_real: dict[str, str] = {}
@@ -190,9 +300,8 @@ class HypothesisAgent:
                 )
                 parts.append(block)
                 label_to_real[label] = rel.id
-                conflict_ids.append(rel.id)
 
-            return ("\n\n".join(parts), conflict_ids, "detected_conflicts", label_to_real,
+            return ("\n\n".join(parts), "detected_conflicts", label_to_real,
                     {r.id: r for r in conflicts})
 
         # ── Fallback: use research_gaps from stored analyses ──
@@ -214,7 +323,7 @@ class HypothesisAgent:
                     )
                     break  # one section per paper is enough for the fallback
 
-        return "\n\n---\n\n".join(gap_parts), [], "single_paper_gaps", {}, {}
+        return "\n\n---\n\n".join(gap_parts), "single_paper_gaps", {}, {}
 
     # ── Novelty scoring ──────────────────────────────────────
 
@@ -235,20 +344,7 @@ class HypothesisAgent:
             # the comparison set is the caller's library, never everyone's.
             results = self.vector_store.search(
                 statement, n_results=3, paper_ids=library_ids, rerank=False)
-            if not results:
-                # Nothing in the library to compare against — can't score
-                return 0.0, "unknown"
-            # VectorStore returns cosine distance (lower = more similar)
-            # Take the minimum distance (nearest neighbour)
-            min_distance = min(r.score for r in results)
-            score = round(min_distance, 4)
-            if score > NOVELTY_HIGH:
-                tier = "high"
-            elif score < NOVELTY_LOW:
-                tier = "low"
-            else:
-                tier = "medium"
-            return score, tier
+            return _novelty_from(results)
         except Exception as e:
             log.warning(f"Novelty scoring failed for statement: {e}")
             return 0.0, "unknown"
@@ -328,76 +424,66 @@ class HypothesisAgent:
                     log.warning(f"Recent run deserialisation failed: {e}")
 
         # ── Gather grounding inputs ───────────────────────────
-        context_text, conflict_ids, grounding, label_to_real, rel_by_id = self._gather_conflict_context(paper_ids)
-        if not context_text:
+        context, grounding, label_to_real, rel_by_id = self._gather_conflict_context(paper_ids)
+        if not context:
             return []
-
         paper_map = self._build_paper_map(paper_ids)
 
-        # ── Build prompt ──────────────────────────────────────
-        question_block = ""
-        if research_question:
-            question_block = (
-                f"\nThe researcher's specific question: {research_question}\n"
-                f"Focus hypotheses on this question, grounded in the conflicts above.\n"
-            )
-        else:
-            question_block = (
-                "\nNo specific question given. Identify the most promising "
-                "research directions from the conflicts and gaps above.\n"
-            )
+        prompt = _build_prompt(grounding, context, research_question, num_hypotheses)
+        items = self._ask_model(prompt, api_key, model)
+        if not items:
+            return []
 
-        if grounding == "detected_conflicts":
-            grounding_instruction = (
-                "You are given DETECTED CONFLICTS between claims in a research library. "
-                "Each conflict has a short label like [CONFLICT_1], [CONFLICT_2], etc. "
-                "Generate hypotheses that explain, resolve, or exploit these tensions. "
-                "For each hypothesis, include a 'source_conflict_ids' field listing the "
-                "conflict labels (e.g. ['CONFLICT_1', 'CONFLICT_3']) that the hypothesis "
-                "draws from. Only cite labels that appear in the conflict list — do not "
-                "invent labels. Do NOT reference conflict labels in your rationale prose — "
-                "refer to the papers and claims by their actual titles and content instead.\n\n"
-                "DETECTED CONFLICTS:\n\n"
-            )
-        else:
-            grounding_instruction = (
-                "No cross-paper conflicts have been detected yet (run a contradiction scan "
-                "to enable conflict-grounded hypotheses). Using single-paper research gaps "
-                "as the grounding input instead.\n\n"
-                "RESEARCH GAPS FROM LIBRARY:\n\n"
-            )
+        # Titles for readable conflict labels: the UI shows the conflicting
+        # paper pair, not a raw UUID.
+        try:
+            titles = self.db.paper_title_map(user_id=user_id) if user_id else self.db.get_paper_titles(paper_ids)
+        except Exception as e:  # noqa: BLE001
+            log.warning(f"[hypotheses] title lookup failed: {e}")
+            titles = {}
+        # Novelty is measured against the user's whole library (not just the
+        # selected scope, and never other users' papers).
+        library_ids = list(titles) if (user_id and titles) else list(paper_ids)
 
+        def conflict_detail(rel_id: str) -> dict:
+            rel = rel_by_id[rel_id]
+            return {"id": rel_id, "paper_a": titles.get(rel.paper_a, ""), "paper_b": titles.get(rel.paper_b, ""),
+                    "type": rel.relationship}
+
+        statements = [str(item["statement"]).strip() for item in items]
+        hypotheses = []
+        for item, statement, (score, tier) in zip(items, statements, self._novelty(statements, library_ids),
+                                                  strict=True):
+            cited = _cited_conflicts(item, label_to_real)
+            hypotheses.append(Hypothesis(
+                id=str(uuid.uuid4()),
+                statement=statement,
+                rationale=str(item.get("rationale") or ""),
+                source_conflicts=cited,
+                conflict_details=[conflict_detail(rel_id) for rel_id in cited],
+                supporting_papers=_supporting_papers(item, paper_map),
+                methodology=str(item.get("methodology") or ""),
+                challenges=_challenges(item),
+                novelty_score=score,
+                novelty_tier=tier,
+                grounding=grounding,
+                research_question=research_question or "Generated from library analysis",
+            ))
+
+        if user_id:
+            self._save_run(user_id, paper_ids, research_question, hypotheses, grounding)
+        return hypotheses
+
+    def _ask_model(self, prompt: str, api_key: str | None, model: str | None) -> list[dict]:
+        """One model call. An unreadable reply is no hypotheses; an outage or a spent budget is raised."""
         try:
             response = llm.create(
                 self._anthropic(api_key), purpose="hypotheses", api_key=api_key,
                 model=(model or settings.anthropic_model),
                 max_tokens=4096,
-                messages=[{
-                    "role": "user",
-                    "content": (
-                        "You are a research hypothesis generator.\n\n"
-                        + grounding_instruction
-                        + context_text
-                        + question_block
-                        + f"\nGenerate exactly {num_hypotheses} hypotheses.\n\n"
-                        "Return ONLY valid JSON: a list of objects with these fields:\n"
-                        '- "statement": the hypothesis in one clear sentence\n'
-                        '- "rationale": 2-3 sentences explaining why this hypothesis is '
-                        "worth testing, referencing specific papers or conflicts\n"
-                        '- "source_conflict_ids": list of conflict ID strings this '
-                        "hypothesis draws from (empty list if grounding is single_paper_gaps)\n"
-                        '- "supporting_papers": list of {"title": "paper title", '
-                        '"relevant_finding": "what from this paper supports the hypothesis"}\n'
-                        '- "methodology": 2-3 sentences describing how to test this\n'
-                        '- "challenges": list of 2-3 predicted obstacles\n\n'
-                        "No preamble, no markdown fences, no text outside the JSON.\n"
-                        "Do NOT include novelty or impact fields — those are computed separately."
-                    ),
-                }],
+                messages=[{"role": "user", "content": prompt}],
             )
-
-            parsed = parse_llm_json(response.content[0].text)
-
+            items = _usable_items(parse_llm_json(response.content[0].text))
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except APIError:
@@ -405,141 +491,37 @@ class HypothesisAgent:
         except Exception as e:
             log.warning(f"Hypothesis generation failed: {e}")
             return []
-
-        # ── Post-parse: validate, score, assemble ─────────────
-        # The model was asked for a JSON list of objects; accept a wrapping
-        # object too, and drop entries without a statement, so one malformed
-        # item can't throw away the whole (already paid-for) generation.
-        if isinstance(parsed, dict):
-            parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
-        items = [
-            it for it in (parsed if isinstance(parsed, list) else [])
-            if isinstance(it, dict) and str(it.get("statement") or "").strip()
-        ]
         if not items:
             log.warning("Hypothesis generation returned no usable hypotheses")
-            return []
+        return items
 
-        valid_conflict_ids = set(conflict_ids)
-        rq = research_question or "Generated from library analysis"
-
-        # Titles for readable conflict labels — the UI shows the conflicting
-        # paper pair, not a raw UUID — and the novelty comparison set below.
+    def _novelty(self, statements: list[str], library_ids: list[str]) -> list[tuple[float, str]]:
+        """Embed every statement in one Voyage call, then look up each one's nearest chunk.
+        Anything that fails is scored on its own instead."""
         try:
-            _titles = self.db.paper_title_map(user_id=user_id) if user_id else self.db.get_paper_titles(paper_ids or [])
-        except Exception as e:  # noqa: BLE001
-            log.warning(f"[hypotheses] title lookup failed: {e}")
-            _titles = {}
-
-        # Novelty is measured against the user's whole library (not just the
-        # selected scope, and never other users' papers).
-        library_ids = list(_titles) if (user_id and _titles) else (list(paper_ids) if paper_ids else None)
-
-        # Batch-embed all hypothesis statements in one Voyage call instead of
-        # one call per hypothesis inside _score_novelty.
-        statements = [str(item["statement"]).strip() for item in items]
-        novelty_embeddings: list[list[float] | None] = [None] * len(statements)
-        try:
-            if statements and any(statements):
-                embeddings = self.vector_store.embed_texts(statements)
-                novelty_embeddings = embeddings  # type: ignore[assignment]
+            embeddings = self.vector_store.embed_texts(statements)
         except Exception as e:
             log.warning(f"Batch novelty embedding failed (will fall back per-item): {e}")
-
-        hypotheses = []
-        for idx, item in enumerate(items):
-            # Validate cited conflict labels — convert CONFLICT_N → real UUID,
-            # drop any the model fabricated or that don't map to real IDs
-            cited = []
-            refs = item.get("source_conflict_ids") or []
-            for ref in refs if isinstance(refs, list) else [refs]:
-                # Model may cite as "CONFLICT_1", "[CONFLICT_1]" or just 1 — normalise
-                ref = str(ref).strip().strip("[]").strip()
-                label = ref if ref.startswith("CONFLICT_") else f"CONFLICT_{ref}"
-                real_id = label_to_real.get(label)
-                if real_id and real_id in valid_conflict_ids and real_id not in cited:
-                    cited.append(real_id)
-
-            # Resolve each cited conflict to its paper pair + type for the UI.
-            conflict_details = []
-            for rid in cited:
-                r = rel_by_id.get(rid)
-                conflict_details.append({
-                    "id": rid,
-                    "paper_a": _titles.get(r.paper_a, "") if r else "",
-                    "paper_b": _titles.get(r.paper_b, "") if r else "",
-                    "type": r.relationship if r else "",
-                })
-
-            # Map paper titles to IDs — try exact then lowercase-normalized
-            supporting = []
-            sps = item.get("supporting_papers") or []
-            for sp in sps if isinstance(sps, list) else []:
-                if not isinstance(sp, dict):
-                    continue
-                title = str(sp.get("title") or "")
-                pid = paper_map.get(title) or paper_map.get(title.lower().strip(), "")
-                supporting.append({
-                    "paper_id": pid,
-                    "title": title,
-                    "relevant_finding": str(sp.get("relevant_finding") or ""),
-                })
-            challenges = item.get("challenges") or []
-            if not isinstance(challenges, list):
-                challenges = [challenges]
-
-            # Score novelty using pre-computed embedding when available
-            statement = statements[idx]
-            emb = novelty_embeddings[idx] if idx < len(novelty_embeddings) else None
-            if emb is not None:
-                try:
-                    results = self.vector_store.search_by_embedding(
-                        emb, n_results=3, paper_ids=library_ids)
-                    if results:
-                        min_distance = min(r.score for r in results)
-                        score = round(min_distance, 4)
-                        if score > NOVELTY_HIGH:
-                            tier = "high"
-                        elif score < NOVELTY_LOW:
-                            tier = "low"
-                        else:
-                            tier = "medium"
-                        novelty_score, novelty_tier = score, tier
-                    else:
-                        novelty_score, novelty_tier = 0.0, "unknown"
-                except Exception:
-                    novelty_score, novelty_tier = self._score_novelty(statement, library_ids)
-            else:
-                novelty_score, novelty_tier = self._score_novelty(statement, library_ids)
-
-            hypotheses.append(Hypothesis(
-                id=str(uuid.uuid4()),
-                statement=statement,
-                rationale=str(item.get("rationale") or ""),
-                source_conflicts=cited,
-                conflict_details=conflict_details,
-                supporting_papers=supporting,
-                methodology=str(item.get("methodology") or ""),
-                challenges=[str(c) for c in challenges if c],
-                novelty_score=novelty_score,
-                novelty_tier=novelty_tier,
-                grounding=grounding,
-                research_question=rq,
-            ))
-
-        # ── Save permanent run record ─────────────────────────
-        if hypotheses and user_id:
+            embeddings = []
+        scores = []
+        for i, statement in enumerate(statements):
             try:
-                run = HypothesisRun(
-                    id=HypothesisRun.new_id(),
-                    user_id=user_id,
-                    paper_ids=sorted(paper_ids) if paper_ids else [],
-                    research_question=research_question,
-                    hypotheses=[h.to_dict() for h in hypotheses],
-                    grounding=grounding,
-                )
-                self.db.save_hypothesis_run(run)
-            except Exception as e:
-                log.warning(f"Hypothesis run save failed (non-fatal): {e}")
+                scores.append(_novelty_from(self.vector_store.search_by_embedding(
+                    embeddings[i], n_results=3, paper_ids=library_ids)))
+            except Exception:
+                scores.append(self._score_novelty(statement, library_ids))
+        return scores
 
-        return hypotheses
+    def _save_run(self, user_id: str, paper_ids: list[str], research_question: str | None,
+                  hypotheses: list[Hypothesis], grounding: str) -> None:
+        try:
+            self.db.save_hypothesis_run(HypothesisRun(
+                id=HypothesisRun.new_id(),
+                user_id=user_id,
+                paper_ids=sorted(paper_ids),
+                research_question=research_question,
+                hypotheses=[h.to_dict() for h in hypotheses],
+                grounding=grounding,
+            ))
+        except Exception as e:
+            log.warning(f"Hypothesis run save failed (non-fatal): {e}")
