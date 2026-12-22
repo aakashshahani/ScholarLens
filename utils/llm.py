@@ -31,6 +31,8 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from anthropic import APITimeoutError
+
 log = logging.getLogger(__name__)
 
 # The SDKs wait 10 minutes by default. The longest call here writes 4,096 tokens.
@@ -227,15 +229,18 @@ def create(client, *, purpose: str, api_key: str | None = None, **kwargs):
     model = kwargs.get("model", "")
     reserved = 0.0 if byok else _reserve(model, kwargs)
 
-    ok = False
+    ok = timed_out = False
     usage = Usage()
     try:
         response = client.messages.create(**kwargs)
         ok = True
         usage = usage_of(response)
         return response
+    except APITimeoutError:
+        timed_out = True  # it may have finished, and been billed, without us
+        raise
     finally:
-        cost = cost_usd(model, usage)
+        cost = reserved if timed_out else cost_usd(model, usage)
         _add_to_tally(usage, cost)
         unlogged = 0.0
         try:

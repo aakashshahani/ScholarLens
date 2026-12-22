@@ -29,6 +29,7 @@ from typing import Annotated, NamedTuple
 import anyio
 import psycopg2
 import psycopg2.errors
+import psycopg2.pool
 from anthropic import APIError
 from fastapi import (
     BackgroundTasks,
