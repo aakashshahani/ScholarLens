@@ -34,7 +34,7 @@ export default function AddPapersPage() {
     try {
       const res = await api.uploadPaper(file); setUploadPaperId(res.id);
       if (res.status === "duplicate") {
-        setUploadStatus((s) => [...s, `Already in your library — "${res.title}"`]);
+        setUploadStatus((s) => [...s, `Already in your library: "${res.title}"`]);
         setUploadDone(true); setUploading(false);
         return;
       }
@@ -44,7 +44,7 @@ export default function AddPapersPage() {
       pollRef.current = setInterval(async () => {
         if (Date.now() - startedAt > 180_000) {
           stopPoll(); setUploading(false); setUploadDone(true);
-          setUploadStatus((s) => [...s, "Still analyzing in the background — open the paper to check progress"]);
+          setUploadStatus((s) => [...s, "Still analyzing in the background. Open the paper to check progress"]);
           return;
         }
         try {
@@ -54,11 +54,11 @@ export default function AddPapersPage() {
             setUploadStatus((s) => [...s, "All analyses complete"]);
           } else if (st.failed) {
             stopPoll(); setUploading(false);
-            setUploadStatus((s) => [...s, `Error — ${st.error || "analysis failed"}`]);
+            setUploadStatus((s) => [...s, `Error: ${st.error || "analysis failed"}`]);
           }
         } catch { /* network blip — keep polling */ }
       }, 3000);
-    } catch (e) { setUploadStatus((s) => [...s, `Error — ${e instanceof Error ? e.message : "upload failed"}`]); setUploading(false); }
+    } catch (e) { setUploadStatus((s) => [...s, `Error: ${e instanceof Error ? e.message : "upload failed"}`]); setUploading(false); }
   };
   const handleLookup = async () => { if (!lookupId.trim()) return; setSearchLoading(true); setImportError(""); try { setResults([await api.importLookup(lookupId.trim())]); } catch (e) { setImportError(errorText(e, "Lookup failed.")); } setSearchLoading(false); };
   const handleSearch = async () => { if (!query.trim()) return; if (sources.length === 0) { setImportError("Select at least one source."); return; } setSearchLoading(true); setImportError(""); try { setResults(await api.importSearch(query, sources, 5)); } catch (e) { setImportError(errorText(e, "Search failed.")); } setSearchLoading(false); };
@@ -93,26 +93,26 @@ export default function AddPapersPage() {
             className={`border-2 border-dashed rounded-[var(--r-xl)] p-14 text-center cursor-pointer t-all ${file ? "border-[var(--support-line)] bg-[var(--support-dim)]" : dragging ? "border-[var(--gen-line)] bg-[var(--gen-dim)]" : "border-[var(--line-2)] hover:border-[var(--gen-line)] hover:bg-[var(--surface-2)]"}`}>
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-[var(--r-lg)] bg-[var(--surface-2)] border border-[var(--line)] text-[var(--text-3)] mb-3">{file ? <FileText size={20} className="text-[var(--support)]" /> : <Upload size={20} />}</div>
             {file ? <><div className="text-[14px] font-medium text-[var(--text-1)]">{file.name}</div><div className="text-[12px] text-[var(--text-3)] mt-1">{(file.size / 1024).toFixed(0)} KB · PDF</div></>
-              : <><div className="text-[var(--text-2)] font-medium">Drop a PDF here or click to browse</div><div className="text-[12px] text-[var(--text-3)] mt-1">any field · any length</div></>}
+              : <><div className="text-[var(--text-2)] font-medium">Drop a PDF here or click to browse</div><div className="text-[12px] text-[var(--text-3)] mt-1">PDF, up to 25 MB</div></>}
           </div>
           {file && !uploading && !uploadDone && <div className="mt-4"><PrimaryButton onClick={handleUpload}><Upload size={15} /> Analyze paper</PrimaryButton></div>}
           {uploadStatus.length > 0 && <Card className="mt-4"><div className="space-y-2">{uploadStatus.map((line, i) => <div key={i} className="flex items-center gap-2 text-[12.5px] text-[var(--text-2)]"><CheckCircle2 size={13} className="text-[var(--support)] shrink-0" /> {line}</div>)}{uploading && <Spinner label="Analysis in progress…" />}</div></Card>}
-          {uploadDone && <button onClick={() => router.push(`/paper/${uploadPaperId}`)} className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[13px] text-[var(--gen)] font-medium t-all hover:border-[var(--gen-line)]">View paper <ArrowRight size={14} /></button>}
+          {uploadDone && <button onClick={() => router.push(`/paper/${uploadPaperId}`)} className="mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[13px] text-[var(--gen-text)] font-medium t-all hover:border-[var(--gen-line)]">View paper <ArrowRight size={14} /></button>}
         </div>
       )}
 
       {tab === "import" && (
         <div className="fade-up">
           <Card className="mb-3">
-            <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2">Quick lookup</div>
+            <div className="text-[11px] font-medium text-[var(--text-3)] first-letter:uppercase mb-2">Quick lookup</div>
             <div className="flex gap-2">
               <input value={lookupId} onChange={(e) => setLookupId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleLookup()} placeholder="arXiv ID (2301.12345), DOI, or URL"
                 className="flex-1 bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-1)]" />
-              <button onClick={handleLookup} className="px-4 py-2.5 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[13px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen)]">Lookup</button>
+              <button onClick={handleLookup} className="px-4 py-2.5 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface-2)] text-[13px] text-[var(--text-2)] t-all hover:border-[var(--gen-line)] hover:text-[var(--gen-text)]">Lookup</button>
             </div>
           </Card>
           <Card className="mb-4">
-            <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2">Search databases</div>
+            <div className="text-[11px] font-medium text-[var(--text-3)] first-letter:uppercase mb-2">Search databases</div>
             <div className="flex gap-2 mb-3">
               <div className="relative flex-1"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-3)]" /><input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSearch()} placeholder="e.g., LLM negotiation coaching feedback" className="w-full bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--r-md)] pl-10 pr-4 py-2.5 text-[13.5px] text-[var(--text-1)]" /></div>
               <PrimaryButton onClick={handleSearch} full={false}><Search size={14} /> Search</PrimaryButton>
@@ -134,8 +134,8 @@ export default function AddPapersPage() {
                       <div className="text-[12.5px] text-[var(--text-2)] leading-[1.6]">{r.abstract}</div>
                     </div>
                     <div className="shrink-0 flex flex-col items-end gap-2">
-                      {status === "done" ? <span className="flex items-center gap-1 text-[12px] text-[var(--support)] font-medium"><CheckCircle2 size={13} /> Added</span> : status === "duplicate" ? <span className="flex items-center gap-1 text-[12px] text-[var(--text-3)] font-medium"><CheckCircle2 size={13} /> Already in library</span> : status === "importing" ? <Spinner /> : r.pdf_url ? <button onClick={() => handleAdd(r, i)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[12px] font-medium t-all hover:opacity-90"><Plus size={13} /> Add</button> : <span className="text-[11px] text-[var(--text-3)]">No PDF</span>}
-                      <a href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-[var(--gen)]">View <ExternalLink size={11} /></a>
+                      {status === "done" ? <span className="flex items-center gap-1 text-[12px] text-[var(--support)] font-medium"><CheckCircle2 size={13} /> Added</span> : status === "duplicate" ? <span className="flex items-center gap-1 text-[12px] text-[var(--text-3)] font-medium"><CheckCircle2 size={13} /> Already in library</span> : status === "importing" ? <Spinner /> : r.pdf_url ? <button onClick={() => handleAdd(r, i)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[12px] font-medium t-all hover:opacity-90"><Plus size={13} /> Add</button> : <span className="text-[11px] text-[var(--text-3)]">No PDF</span>}
+                      <a href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[11px] text-[var(--gen-text)]">View <ExternalLink size={11} /></a>
                     </div>
                   </div></Card>
                 );

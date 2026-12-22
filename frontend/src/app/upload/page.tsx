@@ -22,7 +22,7 @@ interface QueueItem {
 const STATUS_COLOR: Record<QueueItem["status"], string> = {
   pending:   "text-[var(--text-3)]",
   uploading: "text-[var(--nuance)]",
-  analyzing: "text-[var(--gen)]",
+  analyzing: "text-[var(--gen-text)]",
   complete:  "text-[var(--support)]",
   duplicate: "text-[var(--text-3)]",
   error:     "text-[var(--contra)]",
@@ -89,7 +89,7 @@ export default function UploadPage() {
     pollsRef.current[paperId] = setInterval(async () => {
       if (Date.now() - startedAt > 180_000) {
         stopPoll(paperId);
-        patchItem(key, { message: "still analyzing in the background — check the library" });
+        patchItem(key, { message: "still analyzing in the background, check the library" });
         return;
       }
       try {
@@ -147,7 +147,7 @@ export default function UploadPage() {
     <div>
       <PageHeader
         title="Upload papers"
-        subtitle="Drop one or more PDFs — ScholarLens will extract claims, run analysis, and map them into your library."
+        subtitle="Drop one or more PDFs. ScholarLens extracts the claims and analyzes each paper."
       />
 
       {/* Drop zone */}
@@ -165,12 +165,12 @@ export default function UploadPage() {
         }`}
       >
         <div className="flex flex-col items-center gap-2.5 pointer-events-none">
-          <FolderOpen size={30} className={dragOver ? "text-[var(--gen)]" : "text-[var(--text-4)]"} />
+          <FolderOpen size={30} className={dragOver ? "text-[var(--gen-text)]" : "text-[var(--text-4)]"} />
           <div className="text-[14px] text-[var(--text-2)] font-medium">
             {queue.length ? "Drop more PDFs or click to add" : "Drop PDFs here or click to browse"}
           </div>
           <div className="text-[12px] text-[var(--text-4)]">
-            Multiple files · any field · up to 20 PDFs per batch · 25 MB each
+            Up to 20 PDFs at a time, 25 MB each
           </div>
         </div>
       </div>
@@ -190,13 +190,13 @@ export default function UploadPage() {
             {pending > 0 && !running && (
               <button
                 onClick={runUpload}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[12.5px] font-medium hover:opacity-90 t-all"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[12.5px] font-medium hover:opacity-90 t-all"
               >
                 <UploadIcon size={13} /> Analyze {pending} paper{pending !== 1 ? "s" : ""}
               </button>
             )}
             {running && (
-              <div className="flex items-center gap-2 text-[12px] text-[var(--gen)]">
+              <div className="flex items-center gap-2 text-[12px] text-[var(--gen-text)]">
                 <Loader2 size={13} className="animate-spin" /> Uploading…
               </div>
             )}
@@ -228,7 +228,7 @@ export default function UploadPage() {
 
                 {item.status === "complete" && item.paperId && (
                   <Link href={`/paper/${item.paperId}`}
-                    className="text-[11.5px] text-[var(--gen)] hover:underline flex items-center gap-0.5">
+                    className="text-[11.5px] text-[var(--gen-text)] hover:underline flex items-center gap-0.5">
                     View <ArrowRight size={10} />
                   </Link>
                 )}

@@ -94,7 +94,7 @@ export default function ImportPage() {
           />
           <button
             onClick={handleSearch} disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13px] font-medium t-all hover:opacity-90 disabled:opacity-40"
           >
             <Search size={14} />
           </button>
@@ -108,7 +108,7 @@ export default function ImportPage() {
                 onClick={() => toggleSource(s)}
                 className={`px-3 py-1.5 rounded-[var(--r-md)] text-[12px] font-medium border t-all ${
                   sources.includes(s)
-                    ? "bg-[var(--gen-dim)] border-[var(--gen-line)] text-[var(--gen)]"
+                    ? "bg-[var(--gen-dim)] border-[var(--gen-line)] text-[var(--gen-text)]"
                     : "border-[var(--line)] text-[var(--text-3)] hover:text-[var(--text-2)]"
                 }`}
               >
@@ -198,7 +198,7 @@ export default function ImportPage() {
                     ) : r.pdf_url ? (
                       <button
                         onClick={() => handleAdd(r, i)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen)] text-[12.5px] font-medium t-all hover:opacity-90"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--gen-dim)] border border-[var(--gen-line)] text-[var(--gen-text)] text-[12.5px] font-medium t-all hover:opacity-90"
                       >
                         <Plus size={13} /> Add
                       </button>
@@ -207,7 +207,7 @@ export default function ImportPage() {
                     )}
                     <a
                       href={safeHref(r.url)} target="_blank" rel="noopener noreferrer"
-                      className="flex items-center gap-1 text-[12px] text-[var(--gen)] hover:underline"
+                      className="flex items-center gap-1 text-[12px] text-[var(--gen-text)] hover:underline"
                     >
                       View <ExternalLink size={11} />
                     </a>
