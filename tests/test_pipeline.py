@@ -3,8 +3,12 @@ guarantees the README promises."""
 
 import time
 
+import anthropic
+import httpx
 import pytest
 from fakes import make_pdf
+
+import api
 
 
 def _upload(c, title, body, claim=None):
@@ -246,3 +250,26 @@ def test_a_failed_job_does_not_return_the_raw_exception(alice, two_papers, monke
     assert job["status"] == "error"
     assert "SELECT" not in str(job) and "secret" not in str(job)
     assert "try again" in job["error"].lower()
+
+
+@pytest.mark.parametrize("step", ["claims", "judge"])
+def test_a_provider_outage_is_not_reported_as_no_conflicts(alice, two_papers, llm, monkeypatch, step):
+    working, calls = llm.answer, []
+
+    def down(system, prompt):
+        kind, text = working(system, prompt)
+        if kind == step:
+            calls.append(kind)
+            raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.example"))
+        return kind, text
+    monkeypatch.setattr(llm, "answer", down)
+    # Claims may already be stored by the upload; start from papers nobody has read yet.
+    with api.db._cursor() as cur:
+        cur.execute("DELETE FROM claims")
+    job = alice.post("/api/contradictions", json={}).json()["job_id"]
+    failed = _wait_job(alice, job)
+    assert calls and failed["status"] == "error" and "didn't answer" in failed["error"]
+
+    monkeypatch.setattr(llm, "answer", working)
+    again = _wait_job(alice, alice.post("/api/contradictions", json={}).json()["job_id"])
+    assert again["status"] == "done" and again["result"][0]["relationship"] == "contradiction"
