@@ -15,6 +15,7 @@ from pathlib import Path
 # Ensure project root is on path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import functools
 import json
 import os
 import re
@@ -62,7 +63,7 @@ from agents import (
 )
 from agents.monitoring_agent import email_problem
 from agents.paper_import import ImportResult
-from config import UPLOAD_DIR, settings
+from config import settings
 from db import Database, Paper
 from db.clean_text import Body
 from db.database import User
@@ -73,7 +74,8 @@ from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, p
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
 from utils.log import configure as configure_logging
 from utils.log import request_id
-from utils.pdf_parser import PDFRejected, check_pdf_bytes
+from utils.pdf_parser import ExtractedPaper, PDFRejected
+from utils.pdf_sandbox import read_pdf
 
 configure_logging()
 log = logging.getLogger(__name__)
@@ -1126,8 +1128,8 @@ class _UploadRejected(Exception):
         self.message = message
 
 
-async def _read_pdf_upload(file: UploadFile) -> bytes:
-    """Bounded read + validation of one uploaded PDF. Raises _UploadRejected."""
+async def _read_pdf_upload(file: UploadFile) -> ExtractedPaper:
+    """The text of one uploaded PDF, after a bounded read. Raises _UploadRejected."""
     # Cheap first gate: extension.
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise _UploadRejected(400, "Only PDF files accepted")
@@ -1149,34 +1151,20 @@ async def _read_pdf_upload(file: UploadFile) -> bytes:
         raise _UploadRejected(400, "File is not a valid PDF.")
     # Pages, text size and "has any text at all", before the upload is metered.
     try:
-        await run_in_threadpool(check_pdf_bytes, bytes(buf), max_pages=settings.max_pdf_pages,
-                                max_chars=settings.max_pdf_text_chars,
-                                min_chars=settings.min_pdf_text_chars)
+        return await _in_job_thread(functools.partial(
+            read_pdf, bytes(buf), max_pages=settings.max_pdf_pages,
+            max_chars=settings.max_pdf_text_chars, min_chars=settings.min_pdf_text_chars))
     except PDFRejected as e:
         raise _UploadRejected(e.status_code, e.message) from None
-    return bytes(buf)
 
 
-def _ingest_upload(content: bytes, client_filename: str | None, user: User,
+def _ingest_upload(content: ExtractedPaper, client_filename: str | None, user: User,
                    api_key: str | None, model: str) -> tuple[str, Paper]:
-    """Write, ingest and dedup one validated PDF. Blocking (PDF parsing, an
-    LLM metadata call, embedding) — callers run it in the threadpool so the
-    event loop keeps serving other requests. Returns (status, paper) where
-    status is "duplicate" (paper = the existing copy) or "analyzing"."""
-    # NEVER trust the client filename for the on-disk path (path traversal:
-    # "../../api.py" would escape the upload dir). Write under a generated name
-    # and keep a sanitized original only as a display string.
-    display_name = _safe_display_name(client_filename)
-    save_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.pdf"
-
-    # Defense in depth: confirm the resolved path stays inside UPLOAD_DIR.
-    if UPLOAD_DIR.resolve() not in save_path.resolve().parents:
-        raise _UploadRejected(400, "Invalid upload path.")
-
-    save_path.write_bytes(content)
-    # Ingested already owned by the caller (and the file removed afterwards).
+    """Ingest and dedup one validated PDF. Blocking (an LLM metadata call,
+    embedding), so callers run it in a job thread. Returns (status, paper) where status is
+    "duplicate" (paper = the existing copy) or "analyzing"."""
     try:
-        paper = agent.ingest_pdf(save_path, filename=display_name, api_key=api_key,
+        paper = agent.ingest_pdf(content, filename=_safe_display_name(client_filename), api_key=api_key,
                                  model=model, user_id=user.id)
     except PDFRejected as e:
         raise _UploadRejected(e.status_code, e.message) from None

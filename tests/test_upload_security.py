@@ -1,13 +1,14 @@
 """Hostile uploads and hostile URLs."""
 
-import os
 import socket
 
 import pytest
+from conftest import column
 from fakes import make_pdf
 
 import api
 from agents import paper_import
+from config import UPLOAD_DIR
 
 
 def test_renamed_non_pdf_is_rejected(alice):
@@ -27,13 +28,11 @@ def test_oversized_upload_is_cut_off(alice, monkeypatch):
 
 
 def test_traversal_filename_never_reaches_the_disk(alice):
-    before = set(os.listdir(api.UPLOAD_DIR))
     pdf = make_pdf(None, "Traversal test", "Body")
     r = alice.post("/api/papers/upload", files={"file": ("../../../../api.pdf", pdf, "application/pdf")})
     assert r.status_code == 200
-    after = set(os.listdir(api.UPLOAD_DIR))
-    assert all(".." not in name for name in after - before)
-    assert not (api.UPLOAD_DIR.parent.parent / "api.pdf").exists()
+    assert column("SELECT filename FROM papers") == ["api.pdf"]
+    assert not list(UPLOAD_DIR.glob("*.pdf")) and not (UPLOAD_DIR.parent.parent / "api.pdf").exists()
 
 
 @pytest.mark.parametrize("name,expected", [
@@ -102,10 +101,10 @@ def test_a_pdf_with_no_text_is_rejected_before_it_is_metered(alice, llm):
 
 def test_a_pdf_over_the_page_cap_is_rejected():
     from config import settings
-    from utils.pdf_parser import PDFRejected, check_pdf_bytes
+    from utils.pdf_parser import PDFRejected, extract_text
     with pytest.raises(PDFRejected) as e:
-        check_pdf_bytes(_blank_pdf(settings.max_pdf_pages + 1), max_pages=settings.max_pdf_pages,
-                        max_chars=settings.max_pdf_text_chars, min_chars=0)
+        extract_text(_blank_pdf(settings.max_pdf_pages + 1), max_pages=settings.max_pdf_pages,
+                     max_chars=settings.max_pdf_text_chars, min_chars=0)
     assert e.value.status_code == 400 and "pages" in e.value.message
 
 

@@ -156,7 +156,7 @@ def test_single_column_page_with_short_headings_is_not_split():
 def test_page_one_reads_title_and_abstract_then_left_then_right_column(tmp_path):
     import fitz
 
-    from utils.pdf_parser import extract_pdf
+    from utils.pdf_parser import extract_text
     doc = fitz.open()
     page = doc.new_page()  # 612 x 792
     wide = "full width line " * 6
@@ -168,7 +168,7 @@ def test_page_one_reads_title_and_abstract_then_left_then_right_column(tmp_path)
         page.insert_textbox(fitz.Rect(316, y, 558, y + 50), f"RIGHT{i} words in the right column " * 3, fontsize=8)
     path = tmp_path / "page1.pdf"
     doc.save(str(path))
-    text = extract_pdf(path).pages[0].text
+    text = extract_text(path.read_bytes(), max_pages=9, max_chars=99_999, min_chars=1).pages[0].text
     keys = ("TITLE", "AUTHORS", "ABSTRACT", "KEYWORDS", "LEFT0", "LEFT7", "RIGHT0", "RIGHT7")
     order = [text.index(k) for k in keys]
     assert order == sorted(order)
@@ -179,7 +179,7 @@ def test_off_centre_two_column_pdf_reads_left_column_first(tmp_path):
     saw every block as left of centre and interleaved the two columns."""
     import fitz
 
-    from utils.pdf_parser import extract_pdf
+    from utils.pdf_parser import extract_text
     doc = fitz.open()
     page = doc.new_page()  # 612 x 792
     for top in (72, 300, 528):
@@ -189,7 +189,7 @@ def test_off_centre_two_column_pdf_reads_left_column_first(tmp_path):
         page.insert_textbox(fitz.Rect(220, top, 560, top + 200), right, fontsize=8)
     path = tmp_path / "cols.pdf"
     doc.save(str(path))
-    text = extract_pdf(path).pages[0].text
+    text = extract_text(path.read_bytes(), max_pages=9, max_chars=99_999, min_chars=1).pages[0].text
     assert text.index("LEFT528-7") < text.index("RIGHT72-0")  # whole left column before the right
 
 

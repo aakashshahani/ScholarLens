@@ -14,7 +14,6 @@ top-to-bottom by y-position as usual.
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 
 @dataclass
@@ -210,72 +209,30 @@ def _check_page_count(doc, max_pages: int) -> None:
         raise PDFRejected(400, f"This PDF has {doc.page_count} pages; the limit is {max_pages}.")
 
 
-def check_pdf_bytes(data: bytes, *, max_pages: int, max_chars: int, min_chars: int) -> None:
-    """Cheap gate before a PDF is metered, parsed for real and embedded: it must
-    open, stay under max_pages and max_chars of text, and have at least
-    min_chars of extractable text (a scanned image PDF has none). Raises PDFRejected."""
+def extract_text(data: bytes, *, max_pages: int, max_chars: int, min_chars: int) -> ExtractedPaper:
+    """The text of an uploaded PDF, or PDFRejected: it must open, stay under max_pages and
+    max_chars, and have at least min_chars (a scanned image has none). Run it through
+    utils/pdf_sandbox.py, never in the server's own process."""
     doc = _open_pdf(data)
     try:
         _check_page_count(doc, max_pages)
-        chars = 0
-        for page in doc:
-            chars += len(page.get_text().strip())
-            if chars > max_chars:
-                raise PDFRejected(400, "This PDF has more text than one paper; split it and upload the parts.")
+        metadata, pages = _extract_pages(doc, max_chars)
+    except (PDFRejected, MemoryError):
+        raise
+    except Exception as e:  # noqa: BLE001 - a page the library can't read
+        if "alloc" in str(e):
+            raise MemoryError from e  # how the library says it ran out
+        raise PDFRejected(400, "File is not a readable PDF.") from e
     finally:
         doc.close()
-    if chars < min_chars:
+    if sum(len(p.text) for p in pages) < min_chars:
         raise PDFRejected(422, "No extractable text in this PDF (is it a scanned image?). "
                                "Upload a PDF with a text layer.")
+    return ExtractedPaper(pages=pages, full_text="\n\n".join(p.text for p in pages if p.text),
+                          page_count=len(pages), metadata=metadata)
 
 
-def extract_pdf(file_path: str | Path, max_pages: int | None = None) -> ExtractedPaper:
-    """
-    Extract text from a PDF using PyMuPDF (fitz).
-
-    For each page:
-    - Collect text blocks with their bounding boxes (x0, y0, x1, y1, text).
-    - Detect whether the page is single- or two-column using x-origin clustering.
-    - Sort blocks into reading order: left column top-to-bottom, then right
-      column top-to-bottom for two-column pages; top-to-bottom for single.
-    - Join block text and apply post-processing fixes.
-
-    PyMuPDF gives bounding boxes directly so column detection is geometric,
-    not a heuristic on word counts — it works correctly on narrow margins,
-    wide figures, and mixed-layout pages.
-    """
-    file_path = Path(file_path)
-    if not file_path.exists():
-        raise FileNotFoundError(f"PDF not found: {file_path}")
-
-    doc = _open_pdf(file_path)
-    try:
-        if max_pages is not None:
-            _check_page_count(doc, max_pages)
-        metadata, pages = _extract_pages(doc)
-    finally:
-        doc.close()
-
-    full_text = "\n\n".join(p.text for p in pages if p.text)
-
-    # OCR fallback: if the PDF produced near-empty text (scanned/image-based),
-    # try pytesseract. This requires pdf2image and pytesseract to be installed
-    # (pip install pdf2image pytesseract). Silently skips if unavailable.
-    meaningful_chars = sum(len(p.text) for p in pages if p.text)
-    total_pages = len(pages)
-    if total_pages > 0 and meaningful_chars < total_pages * 80:
-        pages = _ocr_fallback(file_path, pages, metadata)
-        full_text = "\n\n".join(p.text for p in pages if p.text)
-
-    return ExtractedPaper(
-        pages=pages,
-        full_text=full_text,
-        page_count=len(pages),
-        metadata=metadata,
-    )
-
-
-def _extract_pages(doc) -> tuple[dict, list[ExtractedPage]]:
+def _extract_pages(doc, max_chars: int | None = None) -> tuple[dict, list[ExtractedPage]]:
     """Metadata and per-page text in reading order from an open PyMuPDF document."""
     metadata = {
         "title":   doc.metadata.get("title", ""),
@@ -284,6 +241,7 @@ def _extract_pages(doc) -> tuple[dict, list[ExtractedPage]]:
     }
 
     pages = []
+    chars = 0
     for page_num, page in enumerate(doc):
         page_width = page.rect.width
 
@@ -307,45 +265,12 @@ def _extract_pages(doc) -> tuple[dict, list[ExtractedPage]]:
             ordered = sorted(text_blocks, key=lambda b: b[1])
 
         page_text = "\n".join(b[4].strip() for b in ordered)
+        chars += len(page_text)
+        if max_chars is not None and chars > max_chars:
+            raise PDFRejected(400, "This PDF has more text than one paper; split it and upload the parts.")
         pages.append(ExtractedPage(page_number=page_num + 1, text=_clean(page_text)))
 
     return metadata, pages
-
-
-def _ocr_fallback(
-    file_path: Path,
-    original_pages: list[ExtractedPage],
-    metadata: dict,
-) -> list[ExtractedPage]:
-    """Run OCR on pages that produced little or no text via PyMuPDF.
-    Returns a new pages list with OCR text substituted where applicable."""
-    try:
-        import pytesseract
-        from pdf2image import convert_from_path
-    except ImportError:
-        return original_pages  # OCR deps not installed — return as-is
-
-    try:
-        images = convert_from_path(str(file_path), dpi=200)
-    except Exception as e:
-        print(f"[ocr] pdf2image failed: {e}")
-        return original_pages
-
-    new_pages = list(original_pages)
-    for i, img in enumerate(images):
-        orig = original_pages[i] if i < len(original_pages) else None
-        # Only OCR pages with sparse text
-        if orig and len(orig.text) >= 80:
-            continue
-        try:
-            ocr_text = pytesseract.image_to_string(img, lang="eng")
-            cleaned = _clean(ocr_text)
-            page_num = orig.page_number if orig else i + 1
-            new_pages[i] = ExtractedPage(page_number=page_num, text=cleaned)
-        except Exception as e:
-            print(f"[ocr] page {i+1} failed: {e}")
-
-    return new_pages
 
 
 # ── Chunking ─────────────────────────────────────────────────

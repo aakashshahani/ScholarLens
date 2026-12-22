@@ -1,5 +1,5 @@
 from .bm25_index import BM25Index
-from .pdf_parser import ExtractedPaper, TextChunk, chunk_text, extract_pdf
+from .pdf_parser import ExtractedPaper, TextChunk, chunk_text
 from .vector_store import SearchResult, VectorStore
 
 __all__ = [
@@ -7,7 +7,6 @@ __all__ = [
     "ExtractedPaper",
     "TextChunk",
     "chunk_text",
-    "extract_pdf",
     "SearchResult",
     "VectorStore",
 ]

@@ -36,9 +36,10 @@ from anthropic import Anthropic
 
 from config import settings
 from db import AnalysisResult, Chunk, Database, Paper
-from utils import VectorStore, chunk_text, extract_pdf, llm
+from db.clean_text import text_or
+from utils import ExtractedPaper, VectorStore, chunk_text, llm
 from utils.llm_json import parse_llm_json
-from utils.pdf_parser import PDFRejected
+from utils.pdf_sandbox import read_pdf
 
 log = logging.getLogger(__name__)
 
@@ -142,10 +143,9 @@ ANALYSIS_TYPES = [
 ]
 
 def _sanitize_for_xml(text: str) -> str:
-    """Strip closing XML tags that could break out of our document sandbox.
-    A PDF containing '</document>' would end the tag early; remove such patterns
-    so the sandboxing system prompt stays intact."""
-    return re.sub(r"</?(document|papers)\s*/?>", "", text, flags=re.IGNORECASE)
+    """Text that can't end the <document> it is quoted in, by disarming the "<" of any such tag.
+    Removing the tags instead would let a nested one ("</docu</document>ment>") build a new one."""
+    return re.sub(r"<(?=[\s/]*(?:document|papers)\b)", "‹", text, flags=re.IGNORECASE)
 
 
 class PDFAnalysisAgent:
@@ -208,35 +208,34 @@ class PDFAnalysisAgent:
 
     # ── Core Ingest Pipeline ─────────────────────────────────
 
-    def ingest_pdf(self, file_path: str | Path, filename: str | None = None,
+    def ingest_pdf(self, source: str | Path | ExtractedPaper, filename: str | None = None,
                    api_key: str | None = None, model: str | None = None,
                    user_id: str | None = None) -> Paper:
         """
         Full ingestion pipeline:
-        1. Extract text from PDF
+        1. Extract text from the PDF, unless `source` is a paper already extracted
         2. Extract metadata (LLM) and create the paper row, owned by user_id
         3. Chunk text with section awareness
         4. Embed chunks into pgvector and store them
         Returns the Paper object with its ID.
 
-        The source PDF is deleted afterwards — its text now lives in the paper
+        A source file is deleted afterwards — its text now lives in the paper
         row and nothing reads the file again. If any step after the insert
         fails, the half-built paper is removed so no orphan row remains.
         """
-        file_path = Path(file_path)
-        try:
-            extracted = extract_pdf(file_path, max_pages=settings.max_pdf_pages)
-        finally:
+        if isinstance(source, ExtractedPaper):
+            extracted, name = source, filename or "upload.pdf"
+        else:
+            path = Path(source)
+            name = filename or path.name
             try:
-                file_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        text_chars = len(extracted.full_text.strip())
-        if text_chars < settings.min_pdf_text_chars:
-            raise PDFRejected(422, "No extractable text in this PDF (is it a scanned image?). "
-                                   "Upload a PDF with a text layer.")
-        if text_chars > settings.max_pdf_text_chars:
-            raise PDFRejected(400, "This PDF has more text than one paper; split it and upload the parts.")
+                extracted = read_pdf(path.read_bytes(), max_pages=settings.max_pdf_pages,
+                                     max_chars=settings.max_pdf_text_chars, min_chars=settings.min_pdf_text_chars)
+            finally:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         meta = self._extract_metadata(extracted.full_text[:6000], api_key=api_key, model=model)
 
@@ -244,12 +243,12 @@ class PDFAnalysisAgent:
             id=Paper.new_id(),
             # `or`, not .get(default): the model returns "" / null for unknown
             # fields, which must still fall back to something usable.
-            title=(meta.get("title") or "").strip() or (filename or file_path.stem),
+            title=text_or(meta.get("title"))[:1000] or name,
             authors=[a for a in (meta.get("authors") or []) if isinstance(a, str) and a.strip()],
-            abstract=meta.get("abstract") or "",
-            year=meta.get("year") if isinstance(meta.get("year"), int) else None,
+            abstract=text_or(meta.get("abstract")),
+            year=year if type(year := meta.get("year")) is int and 1000 <= year <= 2100 else None,
             source="upload",
-            filename=filename or file_path.name,
+            filename=name,
             full_text=extracted.full_text,
             page_count=extracted.page_count,
             user_id=user_id,
