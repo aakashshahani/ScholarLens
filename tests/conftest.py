@@ -67,7 +67,7 @@ TABLES = [
     "hypothesis_feedback", "followed_authors", "monitor_results", "paper_tags",
     "monitor_topics", "sessions", "clusters", "hypothesis_runs", "hypothesis_cache",
     "relationships", "claims", "analysis_results", "chunks", "embeddings", "papers", "users",
-    "llm_usage",
+    "llm_usage", "background_jobs",
 ]
 
 
@@ -101,7 +101,7 @@ def clean_state():
     LLM.stronger_evidence = "neither"
     api.limiter.reset()
     api._demo_available_cache.update(value=False, checked=0.0)
-    for cache in ("_insight_cache", "_ask_cache", "_jobs"):
+    for cache in ("_insight_cache", "_ask_cache"):
         obj = getattr(api, cache, None)
         if hasattr(obj, "clear"):
             obj.clear()

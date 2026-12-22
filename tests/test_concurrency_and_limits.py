@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import anyio
 import pytest
+from conftest import column
 from fastapi import HTTPException
 
 import api
@@ -49,7 +50,7 @@ def test_a_refused_start_leaves_nothing_running():
         raise HTTPException(status_code=402, detail="No free actions left.")
     with pytest.raises(HTTPException):
         api._start_job("u1", "ask", "f", refuse)
-    assert [j["status"] for j in api._jobs.values()] == ["error"]
+    assert column("SELECT status FROM background_jobs") == ["error"]
     _, created, _ = api._start_job("u1", "ask", "f")
     assert created
 

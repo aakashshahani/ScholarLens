@@ -22,6 +22,7 @@ import psycopg2.pool
 from psycopg2.extras import RealDictCursor
 
 from config import settings
+from db import job_store
 
 
 def _token_digest(token: str) -> str:
@@ -553,6 +554,8 @@ class Database:
                     ok                  BOOLEAN NOT NULL
                 )
             """)
+            for statement in job_store.SCHEMA:
+                cur.execute(statement)
             # Migrations: add columns to existing tables
             cur.execute(
                 "ALTER TABLE relationships ADD COLUMN IF NOT EXISTS user_feedback TEXT"
@@ -583,7 +586,7 @@ class Database:
                 "relationships", "hypothesis_cache", "sessions",
                 "monitor_topics", "paper_tags", "monitor_results",
                 "hypothesis_feedback", "followed_authors",
-                "hypothesis_runs", "clusters", "llm_usage",
+                "hypothesis_runs", "clusters", "llm_usage", "background_jobs",
             ]:
                 cur.execute(f"ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY")
             # Indexes

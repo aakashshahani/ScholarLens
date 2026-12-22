@@ -58,6 +58,7 @@ from agents.paper_import import ImportResult
 from config import UPLOAD_DIR, settings
 from db import Database, Paper
 from db.database import User
+from db.job_store import DifferentRequestRunning, JobStore
 from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
@@ -299,11 +300,10 @@ try:
                            id="daily_monitor", replace_existing=True)
     def _cleanup_sessions():
         """Delete expired sessions + stale jobs nightly."""
-        with _jobs_lock:
-            purged = _purge_jobs_locked()
-        if purged:
-            print(f"[scheduler] Purged {purged} stale jobs")
         try:
+            purged = _job_store.purge()
+            if purged:
+                print(f"[scheduler] Purged {purged} old jobs")
             deleted = db.delete_expired_sessions()
             if deleted:
                 print(f"[scheduler] Cleaned up {deleted} expired sessions")
@@ -1228,86 +1228,17 @@ def _prune_ask_cache() -> None:
             _ask_cache.pop(k, None)
 
 # ── Background job store ──────────────────────────────────────────────────
-# In-memory only — resets on Render restart. Acceptable for the free tier
-# since a missed job just means the user retries.
-#
-# Structure: job_id → {status, result, error, user_id, endpoint, created_at}
-# status: "running" | "done" | "error"
-_jobs: dict[str, dict] = {}
-_active_jobs: dict[str, str] = {}
-_jobs_lock = threading.Lock()
-
-
-_JOB_RESULT_TTL = 60 * 60       # finished jobs: long enough for any poller
-_JOB_RUNNING_TTL = 2 * 60 * 60  # running jobs older than this are presumed dead
-
-
-def _purge_jobs_locked() -> int:
-    """Drop expired jobs (caller holds _jobs_lock). Finished jobs keep their
-    full result payload in memory, so this runs on every new job rather than
-    once a night — the store stays bounded by recent activity."""
-    now = _time.time()
-    stale = [
-        jid for jid, j in _jobs.items()
-        if now - j.get("created_at", 0) > (_JOB_RUNNING_TTL if j["status"] == "running" else _JOB_RESULT_TTL)
-    ]
-    for jid in stale:
-        j = _jobs.pop(jid)
-        key = f"{j.get('user_id')}:{j.get('endpoint')}"
-        if _active_jobs.get(key) == jid:
-            _active_jobs.pop(key, None)
-    return len(stale)
-
-
-def _new_job(user_id: str, endpoint: str, *, track_active: bool = True,
-             fingerprint: str | None = None) -> str:
-    """Create a new job entry. Returns job_id. track_active=False for jobs that
-    finish immediately (cache hits) so they never displace a running job.
-    fingerprint identifies the request (see _job_fingerprint). Work that must
-    not run twice goes through _start_job instead."""
-    with _jobs_lock:
-        return _new_job_locked(user_id, endpoint, track_active=track_active, fingerprint=fingerprint)
-
-
-def _new_job_locked(user_id: str, endpoint: str, *, track_active: bool = True,
-                    fingerprint: str | None = None) -> str:
-    """_new_job for a caller that already holds _jobs_lock."""
-    job_id = str(uuid.uuid4())
-    _purge_jobs_locked()
-    _jobs[job_id] = {
-        "status": "running",
-        "result": None,
-        "error": None,
-        "user_id": user_id,
-        "endpoint": endpoint,
-        "fingerprint": fingerprint,
-        "created_at": _time.time(),
-    }
-    if track_active:
-        _active_jobs[f"{user_id}:{endpoint}"] = job_id
-    return job_id
-
-
-def _settle_job(job_id: str, status: str, *, result=None, error: str | None = None):
-    with _jobs_lock:
-        job = _jobs.get(job_id)
-        if job is None:
-            return
-        job["status"] = status
-        job["result"] = result
-        job["error"] = error
-        # Only release the user's active slot if it still points at THIS job.
-        key = f"{job['user_id']}:{job['endpoint']}"
-        if _active_jobs.get(key) == job_id:
-            _active_jobs.pop(key, None)
+# Rows in Postgres (db/job_store.py), so a job survives a restart and one user
+# can't run the same feature twice, however many workers there are.
+_job_store = JobStore(db._cursor)
 
 
 def _finish_job(job_id: str, result):
-    _settle_job(job_id, "done", result=result)
+    _job_store.settle(job_id, "done", result=result)
 
 
 def _fail_job(job_id: str, error: str):
-    _settle_job(job_id, "error", error=error)
+    _job_store.settle(job_id, "error", error=error)
 
 
 # Messages the agents raise on purpose for the user; anything else is internal
@@ -1341,27 +1272,23 @@ def _start_job(user_id: str, endpoint: str, fingerprint: str | None = None,
                prepare: Callable[[], object] | None = None) -> tuple[str, bool, object]:
     """Attach to the user's running job for this request, or start one.
 
-    Returns (job_id, created, prepared). Looking for a running job and
-    registering a new one happen under one lock: as two steps, two tabs could
-    both find nothing and both start a paid scan. Only the request that created
-    the job may schedule work for it.
+    Returns (job_id, created, prepared). Only the request that created the job may
+    schedule work for it.
 
     A running job for a different request is a 409: returning it would hand back
     answers to a question (or scope, or threshold) the caller didn't ask.
 
     `prepare` does what only the creator should do (resolve the key, charge the
-    free action). It runs outside the lock because it uses the database. If it
-    raises, the job is settled as failed, so a 402 never leaves a phantom
-    "running" job behind."""
-    with _jobs_lock:
-        existing = _active_jobs.get(f"{user_id}:{endpoint}")
-        if existing and existing in _jobs and _jobs[existing]["status"] == "running":
-            if _jobs[existing].get("fingerprint") != fingerprint:
-                raise HTTPException(status_code=409,
-                                    detail="A different request of this kind is already running. "
-                                           "Try again when it finishes.")
-            return existing, False, None
-        job_id = _new_job_locked(user_id, endpoint, fingerprint=fingerprint)
+    free action). If it raises, the job is settled as failed, so a 402 never
+    leaves a phantom "running" job behind."""
+    try:
+        job_id, created = _job_store.start(user_id, endpoint, fingerprint)
+    except DifferentRequestRunning:
+        raise HTTPException(status_code=409,
+                            detail="A different request of this kind is already running. "
+                                   "Try again when it finishes.") from None
+    if not created:
+        return job_id, False, None
     try:
         prepared = prepare() if prepare else None
     except Exception as e:
@@ -1412,8 +1339,8 @@ def ask_question(request: Request, req: AskRequest,
     with _ask_lock:
         entry = _ask_cache.get(_cache_key)
     if entry is not None and _time.time() - entry["ts"] < _ASK_CACHE_TTL:
-        job_id = _new_job(user.id, "ask", track_active=False)
-        _finish_job(job_id, {"answer": entry["answer"], "sources": entry.get("sources", []), "cached": True})
+        job_id = _job_store.add_finished(
+            user.id, "ask", {"answer": entry["answer"], "sources": entry.get("sources", []), "cached": True})
         return {"job_id": job_id, "status": "done", "cached": True}
     fingerprint = _job_fingerprint(req.model_dump())
     job_id, created, prepared = _start_job(user.id, "ask", fingerprint, lambda: _key_and_model(user))
@@ -1434,10 +1361,8 @@ def ask_question(request: Request, req: AskRequest,
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str, user: User = Depends(authlib.get_current_user)):
     """Poll a background job. Returns status + result when done."""
-    job = _jobs.get(job_id)
+    job = _job_store.get(job_id, user.id)
     if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job["user_id"] != user.id:
         raise HTTPException(status_code=404, detail="Job not found.")
     return {
         "job_id": job_id,
