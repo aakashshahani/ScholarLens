@@ -44,6 +44,7 @@ class _Messages:
     def create(self, *, system: str = "", messages: list, **_kwargs):
         prompt = messages[-1]["content"] if messages else ""
         kind, text = self._owner.answer(system or "", prompt)
+        self._owner.last_system[kind] = system or ""
         self._owner.calls[kind] = self._owner.calls.get(kind, 0) + 1
         return _Response(content=[_Text(text)], usage=_Usage())
 
@@ -51,6 +52,7 @@ class _Messages:
 class FakeAnthropic:
     def __init__(self, *_args, **_kwargs):
         self.calls: dict[str, int] = {}
+        self.last_system: dict[str, str] = {}  # what each kind of call was last told
         self.messages = _Messages(self)
         # What the fake judge says about which side is better supported:
         # "neither", or "paper_a" / "paper_b" relative to the claims as prompted.
@@ -91,6 +93,8 @@ class FakeAnthropic:
             })
         if "research analysis assistant" in system:
             return "analysis", "A short structured analysis of the paper."
+        if "You are a research assistant" in system:
+            return "ask", "An answer from the passages."
         return "other", "{}"
 
 

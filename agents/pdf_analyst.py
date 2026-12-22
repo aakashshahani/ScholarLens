@@ -12,13 +12,13 @@ Analysis pipeline change:
   The original sequential agentic loop (Claude decides what to call next,
   turn by turn) was replaced with a parallel pipeline. Each of the 6 analysis
   types is a targeted single-turn LLM call; all 6 fire concurrently via
-  ThreadPoolExecutor. Same cost, ~5x faster wall-clock time.
+  ThreadPoolExecutor. Same cost, and a paper waits for its slowest analysis
+  instead of for all six in a row.
 
   Why: the agentic loop pattern is valuable when the task is genuinely
   open-ended and the model needs to discover what to do next. Structured
   extraction of known analysis types is not that — you know exactly what
-  6 things you want. Sequential tool-call turns added ~25s of latency with
-  no quality improvement over targeted parallel prompts.
+  6 things you want, so tool-call turns only add waiting.
 
   The contradiction agent retains a genuine two-stage reasoning loop where
   the LLM's judgment in stage 2 depends on vector similarity results from
@@ -32,7 +32,7 @@ import logging
 import re
 from pathlib import Path
 
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 
 from config import settings
 from db import AnalysisResult, Chunk, Database, Paper
@@ -42,6 +42,8 @@ from utils.llm_json import parse_llm_json
 from utils.pdf_sandbox import read_pdf
 
 log = logging.getLogger(__name__)
+
+SOURCE_EXCERPT_CHARS = 600  # of each passage shown under an answer; the model reads all of it
 
 # ── Analysis type definitions ────────────────────────────────
 # Each entry defines one targeted analysis call.
@@ -500,15 +502,14 @@ class PDFAnalysisAgent:
         for r in results:
             paper_title = title_map.get(r.paper_id, "Unknown paper")
             section_label = r.section or "general"
-            chunk_text = r.text[:600]
-            context_parts.append(
-                f"[{paper_title} — {section_label}]\n{chunk_text}"
-            )
+            # The whole chunk: retrieval ranked all of it, so the part that answers
+            # the question can be anywhere in it.
+            context_parts.append(f"[{paper_title} — {section_label}]\n{r.text}")
             sources.append({
                 "paper_id": r.paper_id,
                 "paper_title": paper_title,
                 "section": r.section,
-                "text": chunk_text,
+                "text": r.text[:SOURCE_EXCERPT_CHARS],
             })
         context = "\n\n---\n\n".join(context_parts)
 
@@ -549,6 +550,8 @@ class PDFAnalysisAgent:
             del response
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
+        except APIError:
+            raise  # the job reports a refused key and an outage differently
         except Exception as e:
             log.warning(f"[ask] answer generation failed: {type(e).__name__}: {e}")
             raise RuntimeError("Could not generate an answer right now. Please try again.") from e
