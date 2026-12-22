@@ -28,7 +28,7 @@ def configure() -> None:
         "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     # These log every outgoing call at INFO, with the full address.
-    for noisy in ("httpx", "httpcore", "urllib3", "apscheduler"):
+    for noisy in ("httpx", "httpx2", "httpcore", "httpcore2", "urllib3", "apscheduler"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # api.py logs requests by route instead: uvicorn's own line would write a shared report's
     # secret link, and every health check, into the logs.
