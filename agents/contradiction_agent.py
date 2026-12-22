@@ -30,6 +30,7 @@ Stage 1 hybrid retrieval (added):
 """
 
 import concurrent.futures
+import logging
 import threading
 import uuid
 from collections import OrderedDict, deque
@@ -37,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import numpy as np
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 
 from agents.pdf_analyst import _sanitize_for_xml
 from config import settings
@@ -47,6 +48,8 @@ from utils import VectorStore, llm
 from utils.bm25_index import BM25Index
 from utils.llm_json import parse_llm_json
 from utils.quote_check import quote_in_text
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -114,7 +117,7 @@ def scannable(claims: list[Claim]) -> list[Claim]:
 
 class ContradictionAgent:
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Anthropic(timeout=llm.CLAUDE_TIMEOUT_S)
         self.db = Database()
         self.vector_store = VectorStore()
         # In-session hot cache: avoids repeat DB reads within one scan batch.
@@ -139,7 +142,7 @@ class ContradictionAgent:
         """Per-request Anthropic client: the caller's BYOK key when provided,
         else the shared server client. Built per call, never stored on self,
         so it is safe under concurrent (threadpool) use."""
-        return Anthropic(api_key=api_key) if api_key else self.client
+        return Anthropic(api_key=api_key, timeout=llm.CLAUDE_TIMEOUT_S) if api_key else self.client
 
     @staticmethod
     def _cache_key(claim_a_id: str, claim_b_id: str) -> tuple[str, str]:
@@ -274,8 +277,10 @@ class ContradictionAgent:
 
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
+        except APIError:
+            raise  # an outage or a refused key, not a paper without claims
         except Exception as e:
-            print(f"Claim extraction failed for {paper_id}: {e}")
+            log.warning(f"Claim extraction failed for {paper_id}: {e}")
             return []
 
     _EMBED_CACHE_MAX = 20_000  # ~80MB worst case at 1024 dims
@@ -353,7 +358,7 @@ class ContradictionAgent:
         # the user should scope the scan to specific papers anyway.
         MAX_CLAIMS = 3000
         if len(all_claims) > MAX_CLAIMS:
-            print(f"[contradiction] capping Stage-1 from {len(all_claims)} to {MAX_CLAIMS} claims")
+            log.info(f"[contradiction] capping Stage-1 from {len(all_claims)} to {MAX_CLAIMS} claims")
             all_claims = all_claims[:MAX_CLAIMS]
 
         texts = [c.text for c in all_claims]
@@ -430,7 +435,7 @@ class ContradictionAgent:
         n_dense   = sum(1 for p in pair_map.values() if p.retrieval_source == "dense")
         n_bm25    = sum(1 for p in pair_map.values() if p.retrieval_source == "bm25")
         n_both    = sum(1 for p in pair_map.values() if p.retrieval_source == "both")
-        print(f"[hybrid] dense={n_dense}  bm25_only={n_bm25}  both={n_both}  total={len(pair_map)}")
+        log.info(f"[hybrid] dense={n_dense}  bm25_only={n_bm25}  both={n_both}  total={len(pair_map)}")
 
         pairs = sorted(pair_map.values(), key=lambda p: p.similarity, reverse=True)
         return pairs
@@ -589,15 +594,17 @@ class ContradictionAgent:
 
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
+        except APIError:
+            raise  # the page hides "error" rows, so an outage would look like "no conflicts"
         except Exception as e:
-            print(f"Judgment failed: {e}")
+            log.warning(f"Judgment failed: {e}")
             result = ContradictionResult(
                 id=str(uuid.uuid4()),
                 claim_a=pair.claim_a,
                 claim_b=pair.claim_b,
                 relationship="error",
                 category="unknown",
-                explanation=f"Analysis failed: {str(e)}",
+                explanation="The answer could not be read.",
                 stronger_evidence="neither",
                 resolution="",
                 similarity=pair.similarity,
@@ -873,6 +880,6 @@ class ContradictionAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"Cluster naming failed: {e}")
+            log.warning(f"Cluster naming failed: {e}")
             first = claim_texts[0][:50] if claim_texts else "Research"
             return f"Cluster: {first}…", None, None
