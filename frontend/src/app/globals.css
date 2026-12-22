@@ -20,12 +20,12 @@
   --line-3: rgba(255,255,255,0.16);
 
   --text-1: #E8EAED;
-  --text-2: #9BA1AD;
-  --text-3: #5E6470;
-  --text-4: #3A3F4A;
-  /* AA-compliant (≥4.5:1) muted text for fine print on canvas + surface-1.
-     Used on the landing where --text-3/4 fail contrast. */
-  --text-muted: #868D9B;
+  /* Every step is at least 4.5:1 on canvas and on all three surfaces, so any of
+     them can carry words. Hierarchy comes from size and weight as well. */
+  --text-2: #B6BCC8;
+  --text-3: #979EAC;
+  --text-4: #878E9C;
+  --text-muted: #878E9C;
 
   --contra: #FF5C5C;
   --contra-dim: rgba(255,92,92,0.14);
@@ -36,7 +36,9 @@
   --nuance: #F5A623;
   --nuance-dim: rgba(245,166,35,0.14);
   --nuance-line: rgba(245,166,35,0.32);
-  --gen: #7C6FFF;
+  --gen: #7C6FFF;          /* marks, borders, progress */
+  --gen-solid: #6A5CEA;    /* behind white text */
+  --gen-text: #A79EFF;     /* words and icons on a dark surface */
   --gen-dim: rgba(124,111,255,0.16);
   --gen-line: rgba(124,111,255,0.40);
   --gen-glow: rgba(124,111,255,0.45);
@@ -45,9 +47,16 @@
   --r-md: 9px;
   --r-lg: 13px;
   --r-xl: 18px;
-}
 
-* { border-color: var(--line); }
+  /* Space the navigation takes on the left; the graph page and banners use it too. */
+  --rail: 0px;
+  --tabbar: 60px;
+}
+@media (min-width: 640px) { :root { --rail: 60px; --tabbar: 0px; } }
+@media (min-width: 1024px) { :root { --rail: 208px; } }
+
+/* In a layer, so a border colour set on an element wins over it. */
+@layer base { *, ::before, ::after { border-color: var(--line); } }
 html { background: var(--canvas); }
 
 body {
@@ -67,14 +76,20 @@ body {
 ::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--hover); }
 
-::placeholder { color: var(--text-4); }
+::placeholder { color: var(--text-4); opacity: 1; }
+
+:focus-visible { outline: 2px solid var(--gen-text); outline-offset: 2px; }
 
 input, textarea, select { transition: border-color .15s, box-shadow .15s, background .15s; }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--gen) !important;
-  box-shadow: 0 0 0 3px var(--gen-dim);
+  box-shadow: 0 0 0 3px var(--gen-line);
 }
+/* An input drawn inside its own box: the box shows the focus, not the input. */
+input.bare:focus, textarea.bare:focus { box-shadow: none; }
+.field:focus-within { border-color: var(--gen) !important; box-shadow: 0 0 0 3px var(--gen-line); }
+input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--gen-text); outline-offset: 2px; }
 
 input[type="range"] {
   -webkit-appearance: none; appearance: none;
@@ -108,13 +123,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 .glow-in { animation: glowIn .6s cubic-bezier(.16,1,.3,1) both; }
 
-@keyframes charge {
-  0%, 100% { transform: translateY(0); }
-  25% { transform: translateY(-1px); }
-  75% { transform: translateY(1px); }
-}
-.charged { animation: charge 1.8s ease-in-out infinite; }
-
 @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
 .caret::after { content: "▍"; color: var(--gen); animation: blink 1s step-end infinite; margin-left: 1px; }
 
@@ -129,16 +137,10 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 .cardlink {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; font-weight: 500; color: var(--gen);
+  font-size: 12.5px; font-weight: 500; color: var(--gen-text);
   transition: gap .15s ease;
 }
 .cardlink:hover { gap: 8px; }
-
-.db-stat-card { animation: statEntrance 0.5s cubic-bezier(.16,1,.3,1) both; }
-@keyframes statEntrance {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
 
 .glow-gen { box-shadow: 0 0 24px -8px var(--gen-glow); }
 .glow-contra { box-shadow: 0 0 24px -8px rgba(255,92,92,0.5); }
@@ -160,6 +162,11 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 .edge-support { animation: edge-support-breathe 2.6s ease-in-out infinite; }
 
+@media (prefers-reduced-motion: reduce) {
+  .fade-up, .glow-in, .skeleton, .edge-contra, .edge-support, .caret::after { animation: none; }
+  .t-all, .lift { transition: none; }
+}
+
 /* ── Scroll-reveal (used by landing page) ────────────────── */
 .reveal {
   opacity: 0;
@@ -172,117 +179,10 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 
 /* ══════════════════════════════════════════════════════════
-   Landing — Awwwards layer
-   Custom lens cursor · kinetic type · marquee · clip reveals
-   All effects below are gated behind (hover:hover) + reduced-motion.
-   ══════════════════════════════════════════════════════════ */
-
-/* ── Custom lens cursor ──────────────────────────────────── */
-/* Echoes the product name + logo: the pointer becomes an aperture.
-   mix-blend-mode:difference makes it read on both dark and light. */
-html.lens-cursor, html.lens-cursor * { cursor: none !important; }
-.lens-ring, .lens-dot {
-  position: fixed; top: 0; left: 0;
-  pointer-events: none; z-index: 9999;
-  border-radius: 999px;
-  translate: -50% -50%;            /* centers; JS drives `transform` */
-  will-change: transform;
-  mix-blend-mode: difference;
-}
-.lens-ring {
-  width: 32px; height: 32px;
-  border: 1.5px solid rgba(255,255,255,0.75);
-  transition: width .24s cubic-bezier(.16,1,.3,1),
-              height .24s cubic-bezier(.16,1,.3,1),
-              background .24s, border-color .24s, opacity .24s;
-}
-.lens-dot { width: 5px; height: 5px; background: #fff; }
-.lens-ring.is-hot {                /* over an interactive element */
-  width: 58px; height: 58px;
-  background: rgba(255,255,255,0.14);
-  border-color: rgba(255,255,255,0.95);
-}
-.lens-ring.is-down { width: 24px; height: 24px; }
-.lens-ring.is-hide, .lens-dot.is-hide { opacity: 0; }
-
-/* ── Kinetic headline (mask-rise per word) ───────────────── */
-.kin-line { overflow: hidden; padding-bottom: 0.08em; }
-/* CSS-driven so the server-rendered headline animates in without waiting for
-   JS/hydration — this is what keeps LCP fast now that "/" is SSR'd. Stagger
-   is applied per-word via inline animation-delay. */
-.kin-word {
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(115%);
-  animation: kin-rise .8s cubic-bezier(.16,1,.3,1) both;
-}
-@keyframes kin-rise { to { opacity: 1; transform: translateY(0); } }
-/* per-letter repel keyword — JS sets --tx/--ty per glyph */
-.kin-char { display: inline-block; will-change: transform; }
-.kin-char.react {
-  transform: translate(var(--tx, 0), var(--ty, 0));
-  transition: transform .35s cubic-bezier(.16,1,.3,1);
-}
-
-/* the red strike that draws through "papers" as the documents shatter */
-.strike-papers {
-  position: absolute;
-  left: -2%; top: 56%;
-  height: 3px; width: 0;
-  background: var(--contra);
-  border-radius: 3px;
-  box-shadow: 0 0 9px rgba(255,92,92,0.6);
-  animation: strike-draw .5s cubic-bezier(.16,1,.3,1) .95s forwards;
-}
-@keyframes strike-draw { to { width: 104%; } }
-@media (prefers-reduced-motion: reduce) {
-  .strike-papers { width: 104%; animation: none; }
-}
-
-/* ── Marquee of verbatim claims ──────────────────────────── */
-@keyframes marquee-x { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.marquee-mask {
-  -webkit-mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
-          mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
-}
-.marquee-track {
-  display: inline-flex; flex-wrap: nowrap; width: max-content;
-  animation: marquee-x 46s linear infinite;
-}
-.marquee-track.rev { animation-direction: reverse; animation-duration: 58s; }
-.marquee-host:hover .marquee-track { animation-play-state: paused; }
-
-/* ── Clip-path section reveal ────────────────────────────── */
-.clip-reveal {
-  clip-path: inset(0 0 100% 0);
-  transition: clip-path 1.05s cubic-bezier(.16,1,.3,1);
-}
-.clip-reveal.in { clip-path: inset(0 0 0 0); }
-
-/* ── Parallax tilt card (product shots) ──────────────────── */
-.tilt {
-  transform: perspective(1200px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform .3s cubic-bezier(.16,1,.3,1);
-  transform-style: preserve-3d;
-}
-
-@media (hover: none), (prefers-reduced-motion: reduce) {
-  .lens-ring, .lens-dot { display: none !important; }
-  html.lens-cursor, html.lens-cursor * { cursor: auto !important; }
-  .tilt { transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track { animation: none; }
-  .kin-word { animation: none; transform: none; opacity: 1; }
-  .clip-reveal { clip-path: none; }
-}
-
-/* ══════════════════════════════════════════════════════════
    Landing — Knowledge Field cinematic
    Decorative WebGL-overlay chrome. The cinematic only mounts on capable
    clients (gate in landing.tsx), so these never run for reduced-motion users.
    ══════════════════════════════════════════════════════════ */
-@keyframes kf-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 @keyframes kf-ring {
   0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
   50%      { transform: translate(-50%, -50%) scale(1.35); opacity: 0.35; }

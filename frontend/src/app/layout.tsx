@@ -30,8 +30,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ScholarLens — Research Intelligence",
-  description: "An AI reasoning system for scientific literature — contradictions, consensus shifts, and hypothesis generation.",
+  title: "ScholarLens: see where research papers disagree",
+  description: "Add your papers. ScholarLens extracts each claim with its source sentence and shows which claims support each other and which contradict.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -7,8 +7,8 @@ import { Check } from "lucide-react";
 /* ── Page header ─────────────────────────────────────────── */
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between mb-7 fade-up">
-      <div>
+    <div className="flex items-start justify-between gap-x-6 gap-y-4 flex-wrap mb-6 fade-up">
+      <div className="min-w-0 max-w-[640px]">
         <h1 className="font-display text-[28px] leading-[1.05] text-[var(--text-1)]">{title}</h1>
         {subtitle && <p className="text-[14px] text-[var(--text-2)] mt-2">{subtitle}</p>}
       </div>
@@ -77,14 +77,14 @@ export function RelPill({ type }: { type: string }) {
 /* ── Analysis tag ────────────────────────────────────────── */
 const TAG: Record<string, string> = {
   summary: "var(--support)", methods: "#5B9BE0", findings: "var(--nuance)",
-  limitations: "var(--contra)", key_claims: "var(--gen)", research_gaps: "#D86FB0",
+  limitations: "var(--contra)", key_claims: "var(--gen-text)", research_gaps: "#D86FB0",
 };
 export function AnalysisTag({ type }: { type: string }) {
   const c = TAG[type] || "var(--text-3)";
   return (
     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--r-sm)] text-[11px] font-medium bg-[var(--surface-3)]" style={{ color: c }}>
       <span className="w-[5px] h-[5px] rounded-full" style={{ background: c }} />
-      {type.replace("_", " ")}
+      {type.replace(/_/g, " ")}
     </span>
   );
 }
@@ -104,7 +104,7 @@ export function ProgressRing({ done, total = 6, size = 30 }: { done: number; tot
           strokeDasharray={circ} strokeDashoffset={circ * (1 - pct)} style={{ transition: "stroke-dashoffset .5s ease" }} />
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">
-        {complete ? <Check size={13} strokeWidth={3} style={{ color }} /> : <span className="text-[9px] font-medium text-[var(--text-2)] tabular-nums">{done}</span>}
+        {complete ? <Check size={13} strokeWidth={3} style={{ color }} /> : <span className="text-[11px] font-medium text-[var(--text-2)] tabular-nums">{done}</span>}
       </div>
     </div>
   );
@@ -115,7 +115,7 @@ export function LevelBadge({ label, level }: { label: string; level: "high" | "m
   const c = { high: "var(--support)", medium: "var(--nuance)", low: "var(--text-3)" }[level];
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--surface-3)]" style={{ color: c }}>
-      {label} · {level}
+      {label}: {level}
     </span>
   );
 }
@@ -160,12 +160,12 @@ export function Slider({ label, value, min, max, step, onChange, format }: { lab
   return (
     <div>
       <div className="flex items-center justify-between mb-2.5">
-        <label className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wide">{label}</label>
-        <span className="mono text-[12px] text-[var(--gen)] tabular-nums">{format ? format(value) : value}</span>
+        <label className="text-[11px] font-medium text-[var(--text-3)] first-letter:uppercase">{label}</label>
+        <span className="mono text-[12px] text-[var(--gen-text)] tabular-nums">{format ? format(value) : value}</span>
       </div>
       <div className="relative">
         <div className="absolute top-1/2 left-0 -translate-y-1/2 h-[5px] rounded-full bg-[var(--gen)] pointer-events-none" style={{ width: `${pct}%` }} />
-        <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} className="relative w-full" style={{ background: "transparent" }} />
+        <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} className="relative w-full" style={{ background: "transparent" }} />
       </div>
     </div>
   );
@@ -174,7 +174,7 @@ export function Slider({ label, value, min, max, step, onChange, format }: { lab
 /* ── Selectable chip ─────────────────────────────────────── */
 export function SelectChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12px] border t-all ${active ? "bg-[var(--gen-dim)] text-[var(--gen)] border-[var(--gen-line)]" : "bg-[var(--surface-2)] text-[var(--text-2)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
+    <button onClick={onClick} aria-pressed={active} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-md)] text-[12px] border t-all ${active ? "bg-[var(--gen-dim)] text-[var(--gen-text)] border-[var(--gen-line)]" : "bg-[var(--surface-2)] text-[var(--text-2)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
       {active && <Check size={12} strokeWidth={3} />}{label}
     </button>
   );
@@ -183,7 +183,7 @@ export function SelectChip({ label, active, onClick }: { label: string; active: 
 /* ── Filter chip ─────────────────────────────────────────── */
 export function FilterChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`px-3 py-1.5 rounded-full text-[12.5px] border t-all ${active ? "bg-[var(--text-1)] text-[var(--canvas)] border-[var(--text-1)] font-medium" : "bg-[var(--surface-2)] text-[var(--text-2)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
+    <button onClick={onClick} aria-pressed={active} className={`px-3 py-1.5 rounded-full text-[12.5px] border t-all ${active ? "bg-[var(--text-1)] text-[var(--canvas)] border-[var(--text-1)] font-medium" : "bg-[var(--surface-2)] text-[var(--text-2)] border-[var(--line)] hover:border-[var(--line-2)] hover:text-[var(--text-1)]"}`}>
       {label}
     </button>
   );
@@ -192,7 +192,7 @@ export function FilterChip({ label, active, onClick }: { label: string; active: 
 /* ── Primary button ──────────────────────────────────────── */
 export function PrimaryButton({ children, onClick, disabled, full = true }: { children: ReactNode; onClick?: () => void; disabled?: boolean; full?: boolean }) {
   return (
-    <button onClick={onClick} disabled={disabled} className={`${full ? "w-full" : ""} flex items-center justify-center gap-2 py-2.5 px-5 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13.5px] font-medium t-all hover:opacity-90 hover:glow-gen active:translate-y-px disabled:opacity-40 disabled:pointer-events-none`}>
+    <button onClick={onClick} disabled={disabled} className={`${full ? "w-full" : ""} flex items-center justify-center gap-2 py-2.5 px-5 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13.5px] font-medium t-all hover:opacity-90 hover:glow-gen active:translate-y-px disabled:opacity-40 disabled:pointer-events-none`}>
       {children}
     </button>
   );
@@ -200,7 +200,7 @@ export function PrimaryButton({ children, onClick, disabled, full = true }: { ch
 
 /* ── Section label ───────────────────────────────────────── */
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider mb-2.5">{children}</div>;
+  return <div className="text-[11px] font-medium text-[var(--text-3)] first-letter:uppercase mb-2.5">{children}</div>;
 }
 
 /* ── Empty state ─────────────────────────────────────────── */
@@ -218,7 +218,7 @@ export function EmptyState({ icon, title, hint, action }: { icon: ReactNode; tit
 /* ── Spinner ─────────────────────────────────────────────── */
 export function Spinner({ label }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2.5 text-[13px] text-[var(--text-2)]">
+    <div role="status" className="flex items-center gap-2.5 text-[13px] text-[var(--text-2)]">
       <div className="w-4 h-4 border-2 border-[var(--surface-3)] border-t-[var(--gen)] rounded-full animate-spin" />
       {label && <span>{label}</span>}
     </div>
