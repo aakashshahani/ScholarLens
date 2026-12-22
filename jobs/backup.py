@@ -4,9 +4,11 @@
     python -m jobs.backup restore FILE --into URL    # into an EMPTY database only
 
 Supabase's free plan keeps no backups, so this is the only copy. It reads DATABASE_URL, needs
-Docker (pg_dump has to be at least as new as the server), and only reads from the source. The
-file holds people's emails, password hashes and papers: keep it private, and out of synced folders. Stored API keys inside
-it can't be read without FERNET_KEY, so keep that key too, somewhere else.
+Docker (pg_dump has to be at least as new as the server), and only reads from the source.
+
+The file holds people's emails, password hashes and papers: keep it private, and out of synced
+folders. Stored API keys inside it can't be read without FERNET_KEY, so keep that key too,
+somewhere else.
 """
 
 import argparse
