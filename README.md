@@ -20,9 +20,9 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 |---|---|
 | **What it does** | Splits papers into claims, finds the claims that disagree, explains why, and proposes hypotheses grounded in those conflicts |
 | **How well** | The contradiction judge has no held-out score yet. On the 30 hand-labelled pairs its prompt was tuned on, it reaches macro-F1 0.788 (kappa 0.683). Search reaches nDCG@5 0.98 with a reranker, on a small test of 25 queries with 5 to 7 passages each |
-| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it). Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
+| **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a cap per scan (50 pairs by default, 120 at most) keeps the number of LLM calls bounded: 10 papers of 10 claims each have ~4,500 cross-paper pairs. How many real contradictions the cap leaves out isn't measured. Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 259 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 268 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, contradictions, hypotheses, search, monitor" width="780"></p>
@@ -37,8 +37,8 @@ Two subsystems are each evaluated on their own hand-built gold set, in an eval h
 |-----------|--------|--------|
 | Contradiction judge (LLM) | macro-F1 / Cohen's kappa | 0.788 / 0.683 on the 30-pair negotiation set, the set the prompt was tuned on over 4 iterations, so this is in-sample. 12 cross-domain pairs the prompt never saw are the held-out set; the release gates run on them, and they haven't been scored yet |
 | Search reranker | nDCG@5 / MRR | **0.959 to 0.982 / 0.980 to 1.000** on a 25-query graded set with deliberate hard negatives. Each query ranks only 5 to 7 passages, so this is an easy test |
-| Two-stage pipeline | LLM calls avoided | 10 papers of 10 claims each have ~4,500 cross-paper claim pairs; a BM25 + dense pre-filter and a 50-pair cap per scan send only a small fraction to the LLM (an estimate from that arithmetic, not a measurement) |
-| Parallel analysis | wall-clock speedup | ~5x faster at identical API cost (6 concurrent analyses per paper) |
+| Two-stage pipeline | LLM calls avoided | 10 papers of 10 claims each have ~4,500 cross-paper claim pairs; a BM25 + dense pre-filter picks the closest, and one scan sends 50 of them to the LLM by default, 120 at most (from the settings and that arithmetic, not a measurement) |
+| Parallel analysis | waiting time | 6 analyses per paper run at once, so a paper waits for the slowest one instead of all six in a row, at the same API cost (not timed) |
 | Embedding choice | decided by measurement | MiniLM kept over BGE on class separation (+0.274 vs +0.141, measured during development with the old local models), then migrated to Voyage AI to remove ~400MB of torch RAM and stop OOM crashes on a 512MB host |
 
 Two subsystems, two independent gold sets, so a metric never borrows credibility from the other.
@@ -47,12 +47,12 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 
 ## Features
 
-- **Parallel paper analysis**: Six structured analyses per paper (summary, methods, findings, limitations, key claims, research gaps) run concurrently via `ThreadPoolExecutor`, ~5× faster than sequential
+- **Parallel paper analysis**: Six structured analyses per paper (summary, methods, findings, limitations, key claims, research gaps) run concurrently via `ThreadPoolExecutor`
 - **Two-stage contradiction detection**: BM25 + dense hybrid retrieval pre-filters candidate claim pairs; LLM judge classifies surviving pairs (macro-F1 **0.788**, kappa **0.683** on the 30 negotiation pairs the prompt was tuned on; gold set now 42 pairs across 3 domains with a train/test split, the 12 new pairs not yet scored)
 - **Evidence-strength scoring**: each claim is scored on the empirical cues it states (study design, sample size, effect size, p-value, hedging) to compute which side of a contradiction is better supported, a transparent second opinion alongside the LLM's verdict
 - **Conflict-grounded hypothesis generation**: Hypotheses cite specific contradiction IDs from the database; novelty scored via cosine distance against the library (no LLM self-assessment)
 - **Interactive knowledge graph**: Custom JS force simulation (no D3), paper-colored nodes, degree-scaled, hover tooltips, zero LLM calls on re-render
-- **Search + answer in one surface**: pgvector cosine retrieval (HNSW-indexed) feeds a Voyage cross-encoder reranker that re-scores `(query, passage)` relevance; calibrated relevance tiers, no fake percentage scores. Returns passages instantly, with an optional synthesized answer grounded in those same passages (scope to the whole library or one paper). Reranking is API-based, so it adds no local model weight
+- **Search + answer in one surface**: pgvector cosine retrieval (HNSW-indexed) feeds a Voyage cross-encoder reranker that re-scores `(query, passage)` relevance; calibrated relevance tiers, no fake percentage scores. Returns passages instantly, with an optional answer written only from the six closest passages (scope to the whole library or one paper). Reranking is API-based, so it adds no local model weight
 - **Research monitoring**: Watches Semantic Scholar, OpenAlex, and arXiv for new papers matching configured topics (per-topic cadence: daily/weekly/paused); scores candidates against library embeddings; persists results per topic and sends a Gmail digest, as a standalone memory-bounded cron worker. Beyond keyword topics it surfaces **citation alerts** (new papers citing your library) and **author-follow** (new papers by authors you track) via the Semantic Scholar graph, alerts a corpus-wide search engine structurally can't give, because they're native to *your* collection
 - **Insight feed**: Pure DB read on every load; zero LLM calls regardless of library size
 - **Quotes checked by code**: claim extraction must return a passage copied from the paper, and code (not the model) checks it is really there, forgiving only what PDF extraction does to text (line breaks, hyphenation, curly quotes). A claim whose quote is not found is kept and shown but never compared, so a contradiction can't rest on text the paper doesn't contain (`utils/quote_check.py`)
@@ -74,7 +74,7 @@ The pictures below are from July 2026, before the December redesign: the feature
 
 <img src="frontend/public/screenshots/conflict-map.png" alt="Contradictions, then called the conflict map" width="720">
 
-**Dashboard**: the situation room: library state and where the tension is, at a glance.
+**Dashboard**: what is in the library and where papers disagree.
 
 <img src="frontend/public/screenshots/dashboard.png" alt="Dashboard" width="720">
 
@@ -82,7 +82,7 @@ The pictures below are from July 2026, before the December redesign: the feature
 
 <img src="frontend/public/screenshots/knowledge-graph.png" alt="Knowledge graph" width="720">
 
-**Search → answer**: retrieve passages by meaning (reranked), then synthesize a grounded answer over those same sources on demand.
+**Search → answer**: retrieve passages by meaning (reranked), then write an answer from the closest ones on demand.
 
 <img src="frontend/public/screenshots/search.png" alt="Search and answer" width="720">
 
@@ -157,7 +157,7 @@ When a paper is uploaded, six structured analyses are produced concurrently via 
 | `key_claims` | 4-6 falsifiable claims stated or strongly implied by the paper |
 | `research_gaps` | Open questions and directions explicitly or implicitly identified |
 
-Running these concurrently gives approximately 5× faster wall-clock time at identical API cost compared to sequential execution. Results are persisted to Postgres immediately, if a run fails mid-way, completed analyses survive.
+They run concurrently, so a paper waits for the slowest of the six rather than the sum of all six, at the same API cost. Each result is saved to Postgres as soon as it arrives; if a run fails midway, the finished analyses survive.
 
 The analyses and claim extraction read the first 32,000 characters of a paper (the model is told the text was cut). Everything after that is still chunked, embedded and searchable, but claims from it aren't extracted, so a long paper's later sections don't take part in contradiction detection.
 
@@ -285,7 +285,7 @@ Relevance is still reported as a tier rather than a percentage, using thresholds
 
 The previous implementation showed `(1 - cosine_distance) * 100` as a percentage. This implied calibrated precision that doesn't exist; tiers claim only what the model can support. The raw distance is still returned (`relevance_score`) so the frontend can sort or filter, but it isn't shown as a headline number.
 
-**One surface, two depths.** A query first returns ranked passages (fast, no LLM); an *Answer this* action then synthesizes a short answer over those passages via the single-pass RAG endpoint, with the sources shown as grounding. A scope selector restricts both retrieval and the answer to the whole library or a single paper. (Search and the former separate Ask tab are now one surface, a researcher has a question, not a mode to pick.)
+**One surface, two depths.** A query first returns ranked passages (fast, no LLM); an *Answer this* action then writes a short answer from the six closest passages (references and appendices left out) via the single-pass RAG endpoint, with those passages shown as its sources. A scope selector restricts both retrieval and the answer to the whole library or a single paper. (Search and the former separate Ask tab are now one surface, a researcher has a question, not a mode to pick.)
 
 ---
 
@@ -337,7 +337,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 259 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 268 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private (and kept in Postgres, so a finished result survives a restart), and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -475,7 +475,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    259 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    268 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -573,7 +573,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 259 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 268 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
