@@ -26,6 +26,7 @@ function FullScreenLoader() {
 /**
  * Renders one of these states:
  *   loading                 → full-screen loader while the initial me() check runs
+ *   /shared/…               → the shared report on its own, signed in or not
  *   logged out, "/", browse → the public marketing landing page (no app chrome)
  *   logged out, gate shown  → the login / register gate (triggered by a landing CTA,
  *                             or shown immediately on any non-root path)
@@ -66,6 +67,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   // waiting on the client-side api.me() round-trip. A returning user (session
   // hint present) gets a loader over it until me() resolves into the dashboard,
   // so they don't see the marketing page flash.
+  // A shared report is for people without an account, and looks the same signed in.
+  if (pathname.startsWith("/shared/")) return <>{children}</>;
+
   if (pathname === "/" && !user && !showGate) {
     return (
       <>
