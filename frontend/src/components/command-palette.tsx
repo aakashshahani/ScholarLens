@@ -18,15 +18,15 @@ interface Cmd {
 }
 
 const COMMANDS: Cmd[] = [
-  { id: "dash", label: "Go to Dashboard", hint: "Situation room", icon: LayoutDashboard, action: (r) => r.push("/") },
-  { id: "lib", label: "Go to Library", hint: "The corpus", icon: Library, action: (r) => r.push("/library") },
+  { id: "dash", label: "Go to Dashboard", hint: "Where your papers disagree", icon: LayoutDashboard, action: (r) => r.push("/") },
+  { id: "lib", label: "Go to Library", hint: "All your papers", icon: Library, action: (r) => r.push("/library") },
   { id: "search", label: "Search your library", hint: "Search & answer", icon: Search, action: (r) => r.push("/search"), keywords: "ask question find passage answer rag" },
-  { id: "graph", label: "Open Knowledge Graph", hint: "Claim field", icon: Network, action: (r) => r.push("/graph"), keywords: "map network nodes clusters" },
-  { id: "review", label: "Test the Judge", hint: "Blind review", icon: Zap, action: (r) => r.push("/review"), keywords: "review label agreement verdict" },
-  { id: "contra", label: "Run Contradiction Scan", hint: "Conflict map", icon: Zap, action: (r) => r.push("/contradictions"), keywords: "conflict tension" },
-  { id: "hypo", label: "Generate Hypotheses", hint: "Generative bench", icon: FlaskConical, action: (r) => r.push("/hypotheses"), keywords: "ideas research questions" },
-  { id: "monitor", label: "Open Research Monitor", hint: "Watch the literature", icon: Radar, action: (r) => r.push("/monitor"), keywords: "arxiv alerts new papers" },
-  { id: "add", label: "Add Papers", hint: "Upload or import", icon: Plus, action: (r) => r.push("/add-papers"), keywords: "upload import arxiv pdf" },
+  { id: "graph", label: "Open knowledge graph", hint: "Claims and links", icon: Network, action: (r) => r.push("/graph"), keywords: "map network nodes clusters" },
+  { id: "review", label: "Test the judge", hint: "Blind review", icon: Zap, action: (r) => r.push("/review"), keywords: "review label agreement verdict" },
+  { id: "contra", label: "Contradictions", hint: "Claim against claim", icon: Zap, action: (r) => r.push("/contradictions"), keywords: "conflict tension" },
+  { id: "hypo", label: "Hypotheses", hint: "From gaps and conflicts", icon: FlaskConical, action: (r) => r.push("/hypotheses"), keywords: "ideas research questions" },
+  { id: "monitor", label: "Monitor", hint: "Watch the literature", icon: Radar, action: (r) => r.push("/monitor"), keywords: "arxiv alerts new papers" },
+  { id: "add", label: "Add papers", hint: "Upload or import", icon: Plus, action: (r) => r.push("/add-papers"), keywords: "upload import arxiv pdf" },
 ];
 
 type Item =
@@ -74,8 +74,11 @@ export function CommandPalette() {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); loadPapers(); setOpen((o) => !o); }
       if (e.key === "Escape") close();
     };
+    // The navigation has a button for this, for people who don't know the shortcut.
+    const onOpen = () => { loadPapers(); setOpen(true); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("sl:palette", onOpen);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("sl:palette", onOpen); };
   }, [close, loadPapers]);
 
   useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 30); }, [open]);
@@ -98,6 +101,7 @@ export function CommandPalette() {
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh]" onClick={close}>
       <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" />
       <div
+        role="dialog" aria-modal="true" aria-label="Jump to a page or paper"
         className="relative w-full max-w-[560px] mx-4 bg-[var(--surface-2)] border border-[var(--line-3)] rounded-[var(--r-lg)] overflow-hidden glow-gen fade-up"
         onClick={(e) => e.stopPropagation()}
       >
@@ -108,11 +112,11 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => { setQuery(e.target.value); setSel(0); }}
             onKeyDown={onKeyDown}
-            placeholder="Search commands, papers, actions…"
+            placeholder="Jump to a page or paper…" aria-label="Jump to a page or paper"
             className="flex-1 bg-transparent border-0 outline-none py-3.5 text-[14px] text-[var(--text-1)] placeholder:text-[var(--text-4)]"
             style={{ boxShadow: "none" }}
           />
-          <kbd className="mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--line-2)] text-[var(--text-3)]">ESC</kbd>
+          <kbd className="mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--line-2)] text-[var(--text-3)]">ESC</kbd>
         </div>
         <div className="max-h-[340px] overflow-y-auto p-2">
           {items.length === 0 ? (
@@ -130,7 +134,7 @@ export function CommandPalette() {
               return (
                 <div key={item.kind === "cmd" ? item.cmd.id : item.paper.id}>
                   {showPapersLabel && (
-                    <div className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wider text-[var(--text-4)]">Papers</div>
+                    <div className="px-3 pt-2 pb-1 text-[11px] first-letter:uppercase text-[var(--text-4)]">Papers</div>
                   )}
                   <button
                     onMouseEnter={() => setSel(i)}
@@ -139,7 +143,7 @@ export function CommandPalette() {
                       active ? "bg-[var(--surface-3)]" : ""
                     }`}
                   >
-                    <Icon size={16} className={active ? "text-[var(--gen)]" : "text-[var(--text-3)]"} />
+                    <Icon size={16} className={active ? "text-[var(--gen-text)]" : "text-[var(--text-3)]"} />
                     <span className="text-[13.5px] text-[var(--text-1)] truncate">{label}</span>
                     {hint && <span className="text-[12px] text-[var(--text-4)] ml-auto shrink-0 truncate max-w-[40%]">{hint}</span>}
                     {active && <CornerDownLeft size={13} className="text-[var(--text-3)] shrink-0" />}

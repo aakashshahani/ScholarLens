@@ -33,7 +33,7 @@ function FullScreenLoader() {
  *   signed in               → the real app: left rail, command palette, routed page
  *
  * The landing lives at "/" so a shared link lands on marketing, not a login wall.
- * Its CTAs flip `showGate` to swap in the gate inline — no separate /login route,
+ * Its CTAs flip `gate` to swap in the gate inline — no separate /login route,
  * so there's nothing to 404 on. The gate's own "Back" resets it via onBack.
  * Authenticated users get the dashboard at "/" exactly as before.
  *
@@ -43,7 +43,7 @@ function FullScreenLoader() {
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const pathname = usePathname();
-  const [showGate, setShowGate] = useState(false);
+  const [gate, setGate] = useState<"login" | "register" | null>(null);
   const [maybeReturning, setMaybeReturning] = useState(false);
 
   // Read the session hint AFTER hydration so the first client render matches the
@@ -70,10 +70,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // A shared report is for people without an account, and looks the same signed in.
   if (pathname.startsWith("/shared/")) return <>{children}</>;
 
-  if (pathname === "/" && !user && !showGate) {
+  if (pathname === "/" && !user && !gate) {
     return (
       <>
-        <Landing onSignIn={() => setShowGate(true)} />
+        <Landing onSignIn={() => setGate("login")} onRegister={() => setGate("register")} />
         {loading && maybeReturning && <FullScreenLoader />}
       </>
     );
@@ -82,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (loading) return <FullScreenLoader />;
 
   if (!user) {
-    return <AuthGate onBack={pathname === "/" ? () => setShowGate(false) : undefined} />;
+    return <AuthGate initialMode={gate ?? "login"} onBack={pathname === "/" ? () => setGate(null) : undefined} />;
   }
 
   return (
@@ -91,7 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CommandPalette />
       <DemoBanner />
       <PausedBanner />
-      <main className="pl-[60px] min-h-screen">
+      <main className="pl-[var(--rail)] pb-[var(--tabbar)] min-h-screen">
         <div className="max-w-[1180px] mx-auto px-4 sm:px-8 py-6 sm:py-8">{children}</div>
       </main>
     </>
