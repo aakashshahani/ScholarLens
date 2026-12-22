@@ -39,8 +39,13 @@ const G: React.CSSProperties = {
   borderRadius: 13,
 };
 
+// The space the claims spread out in. A phone is too narrow for them, so the layout uses a
+// larger area and the view zooms out to fit it.
+const arena = ({ w, h }: { w: number; h: number }) => (w < 640 ? { w: 860, h: Math.round((860 * h) / w) } : { w, h });
+
 // Initial circular layout of the connected nodes (pure; the force tick refines it).
-function seedLayout(g: GraphPayload, { w, h }: { w: number; h: number }): Sim[] {
+function seedLayout(g: GraphPayload, dims: { w: number; h: number }): Sim[] {
+  const { w, h } = arena(dims);
   const cx = w / 2, cy = h / 2;
   const connected = new Set(g.edges.flatMap((e) => [e.source, e.target]));
   const nodes = g.nodes.filter((n) => connected.has(n.id));
@@ -53,7 +58,12 @@ function seedLayout(g: GraphPayload, { w, h }: { w: number; h: number }): Sim[] 
   }));
 }
 
-const viewport = () => ({ w: window.innerWidth - 60, h: window.innerHeight });
+// The navigation takes the left side on a laptop and the bottom on a phone.
+const cssPx = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+const viewport = () => ({ w: window.innerWidth - cssPx("--rail"), h: window.innerHeight - cssPx("--tabbar") });
+
+// On a phone, start with the whole layout in view.
+const startView = (): XForm => ({ x: 0, y: 0, k: viewport().w / arena(viewport()).w });
 
 // Cheap identity for a graph payload: did a refetch actually change anything?
 const graphSig = (g: GraphPayload) =>
@@ -83,14 +93,14 @@ export default function GraphPage() {
   const [clusters, setClusters]     = useState<DebateCluster[]>([]);
   const [clusterLoading, setClusterLoading] = useState(false);
   const [selCluster, setSelCluster] = useState<DebateCluster | null>(null);
-  const [xform, setXform]     = useState<XForm>({ x: 0, y: 0, k: 1 });
+  const [xform, setXform]     = useState<XForm>(startView);
   const [dragging, setDragging] = useState(false);
 
   const rafRef    = useRef<number>(0);
   const simsRef   = useRef<Sim[]>(sims);
   const edgesRef  = useRef<GraphEdge[]>([]);   // avoids the window global + stale closure
   const svgRef    = useRef<SVGSVGElement>(null);
-  const xformRef  = useRef<XForm>({ x: 0, y: 0, k: 1 });
+  const xformRef  = useRef<XForm>(xform);
   const dimsRef   = useRef(viewport());
   const dragRef   = useRef<{ sx: number; sy: number; px: number; py: number; moved: boolean } | null>(null);
 
@@ -148,7 +158,7 @@ export default function GraphPage() {
     const step = () => {
     const ns = simsRef.current;
     if (!ns.length) return;
-    const { w, h } = dimsRef.current;
+    const { w, h } = arena(dimsRef.current);
     const cx = w / 2, cy = h / 2;
 
     for (const n of ns) { n.vx += (cx - n.x) * 0.009; n.vy += (cy - n.y) * 0.009; }
@@ -219,7 +229,7 @@ export default function GraphPage() {
   };
 
   const expand = async () => {
-    if (!window.confirm("Expand relationships?\n\nRuns the contradiction pipeline on new pairs — uses API credits.")) return;
+    if (!window.confirm("Compare more claims?\n\nThis looks for links between pairs that haven't been compared yet. It uses API credits.")) return;
     setLoading(true); setSel(null); setError("");
     try { const g = await api.graph({ similarityThreshold: 0.40, maxPairs: 120, compute: true }); setData(g); cache.write("graph", g); seed(g); }
     catch (e) { setError(errorText(e)); }
@@ -294,11 +304,11 @@ export default function GraphPage() {
   };
 
   // ── Pan drag ────────────────────────────────────────────────
-  const onSvgDown = (e: React.MouseEvent<SVGSVGElement>) => {
+  const onSvgDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if ((e.target as Element).closest(".ng")) return;
     dragRef.current = { sx: e.clientX, sy: e.clientY, px: xformRef.current.x, py: xformRef.current.y, moved: false };
   };
-  const onSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  const onSvgMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.sx, dy = e.clientY - dragRef.current.sy;
     if (Math.hypot(dx, dy) > 3) {
@@ -317,9 +327,9 @@ export default function GraphPage() {
   const otherNode = (e: GraphEdge, self: string) =>
     data?.nodes.find(n => n.id === (e.source === self ? e.target : e.source));
 
-  // Tooltip in screen-space (fixed positioning)
+  // Tooltip, placed inside the graph area
   const hovTip = hovered ? {
-    x: hovered.x * xform.k + xform.x + 60,
+    x: hovered.x * xform.k + xform.x,
     y: hovered.y * xform.k + xform.y,
   } : null;
 
@@ -327,15 +337,17 @@ export default function GraphPage() {
 
   // ── Render ───────────────────────────────────────────────────
   return (
-    <div style={{ position: "fixed", left: 60, top: 0, right: 0, bottom: 0, zIndex: 10, overflow: "hidden", background: "#0B0D12" }}>
+    <div style={{ position: "fixed", left: "var(--rail)", top: 0, right: 0, bottom: "var(--tabbar)", zIndex: 10, overflow: "hidden", background: "#0B0D12" }}>
+
+      <h1 className="sr-only">Knowledge graph</h1>
 
       {/* Ambient center glow */}
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none",
         background: "radial-gradient(ellipse 72% 58% at 50% 50%, rgba(124,111,255,0.06) 0%, rgba(124,111,255,0.02) 40%, transparent 70%)" }} />
 
       {/* ── SVG canvas ─────────────────────────────────────── */}
-      <svg ref={svgRef} style={{ width: "100%", height: "100%", cursor: dragging ? "grabbing" : "default", display: "block" }}
-        onMouseDown={onSvgDown} onMouseMove={onSvgMove} onMouseUp={onSvgUp} onMouseLeave={onSvgUp}>
+      <svg ref={svgRef} style={{ width: "100%", height: "100%", cursor: dragging ? "grabbing" : "default", display: "block", touchAction: "none" }}
+        onPointerDown={onSvgDown} onPointerMove={onSvgMove} onPointerUp={onSvgUp} onPointerCancel={onSvgUp} onPointerLeave={onSvgUp}>
 
         <defs>
           {/* Subtle dot grid */}
@@ -453,30 +465,30 @@ export default function GraphPage() {
         </g>
       </svg>
 
-      {/* ── Hover tooltip — fixed screen-space ── */}
-      {hovTip && hovered && (
+      {/* ── Hover tooltip ── */}
+      {hovTip && hovered && !sel && (
         <div style={{
-          position: "fixed", left: hovTip.x + 20, top: hovTip.y - 66,
+          position: "absolute", left: hovTip.x + 20, top: hovTip.y - 66,
           zIndex: 60, pointerEvents: "none", maxWidth: 250, ...G, padding: "11px 15px",
         }}>
-          <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: 11.5, color: "var(--text-4)", marginBottom: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {hovered.node.paper_title}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-1)", lineHeight: 1.55, display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
             {hovered.node.claim}
           </div>
-          <div style={{ fontSize: 9.5, color: "var(--text-4)", marginTop: 6 }}>
-            {hovered.node.degree} connection{hovered.node.degree !== 1 ? "s" : ""} · {hovered.node.section}
+          <div style={{ fontSize: 11.5, color: "var(--text-4)", marginTop: 6 }}>
+            {hovered.node.degree} connection{hovered.node.degree !== 1 ? "s" : ""}, {hovered.node.section}
           </div>
         </div>
       )}
 
       {/* ── HUD: top-left — view + filters + search ── */}
-      <div style={{ position: "absolute", top: 20, left: 20, zIndex: 20, display: "flex", flexDirection: "column", gap: 9 }}>
+      <div className="absolute z-20 flex flex-col items-start gap-2 top-3 left-3 sm:top-5 sm:left-5">
         {/* View toggle */}
         <div style={{ ...G, display: "flex", padding: 3, gap: 2 }}>
           {(["graph", "clusters"] as const).map((v) => (
-            <button key={v} onClick={() => setView(v)} style={{
+            <button key={v} onClick={() => setView(v)} aria-pressed={view === v} style={{
               padding: "6px 15px", fontSize: 12.5, fontWeight: 500, border: "none", borderRadius: 9,
               cursor: "pointer", display: "flex", alignItems: "center", gap: 6, transition: "all 0.18s",
               background: view === v ? "rgba(124,111,255,0.22)" : "transparent",
@@ -495,7 +507,7 @@ export default function GraphPage() {
               {(["contradiction", "support", "nuance"] as const).map((t) => {
                 const on = active[t];
                 return (
-                  <button key={t} onClick={() => setActive(a => ({ ...a, [t]: !a[t] }))} style={{
+                  <button key={t} aria-pressed={on} onClick={() => setActive(a => ({ ...a, [t]: !a[t] }))} style={{
                     ...G, padding: "5px 12px", fontSize: 11.5, fontWeight: 500, border: `1px solid ${on ? REL[t].line : "rgba(255,255,255,0.05)"}`,
                     background: on ? REL[t].dim : "rgba(14,17,24,0.75)",
                     color: on ? REL[t].c : "var(--text-4)", cursor: "pointer",
@@ -509,9 +521,9 @@ export default function GraphPage() {
             </div>
 
             {/* Search */}
-            <div style={{ ...G, display: "flex", alignItems: "center", gap: 8, padding: "7px 13px" }}>
+            <div className="field" style={{ ...G, display: "flex", alignItems: "center", gap: 8, padding: "7px 13px" }}>
               <Search size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-              <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search nodes…" style={{
+              <input className="bare" type="text" aria-label="Search claims in the graph" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search claims…" style={{
                 background: "transparent", border: "none", outline: "none", fontSize: 12,
                 color: "var(--text-1)", width: 170,
               }} />
@@ -522,16 +534,16 @@ export default function GraphPage() {
 
       {/* ── HUD: top-right — stats ── */}
       {hasData && view === "graph" && (
-        <div style={{ position: "absolute", top: 20, right: 20, zIndex: 20 }}>
+        <div className="absolute z-20 top-5 right-5 max-md:hidden">
           <div style={{ ...G, padding: "10px 20px", display: "flex", alignItems: "center", gap: 22 }}>
             {[
               { label: "Claims",  val: data!.nodes.length, color: "#9E94FF" },
-              { label: "Edges",   val: data!.edges.length, color: "var(--text-2)" },
+              { label: "Links",   val: data!.edges.length, color: "var(--text-2)" },
               { label: "Papers",  val: data!.papers.length, color: "#F5A623" },
             ].map(({ label, val, color }) => (
               <div key={label} style={{ textAlign: "center" }}>
                 <div style={{ fontSize: 22, fontWeight: 700, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
-                <div style={{ fontSize: 9, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.09em", marginTop: 3 }}>{label}</div>
+                <div style={{ fontSize: 11, color: "var(--text-4)", marginTop: 3 }}>{label}</div>
               </div>
             ))}
           </div>
@@ -541,9 +553,9 @@ export default function GraphPage() {
 
       {/* ── HUD: bottom-left — paper legend ── */}
       {hasData && view === "graph" && (
-        <div style={{ position: "absolute", bottom: 20, left: 20, zIndex: 20 }}>
+        <div className="absolute z-20 bottom-5 left-5 max-md:hidden">
           <div style={{ ...G, padding: "12px 16px", maxWidth: 340 }}>
-            <div style={{ fontSize: 9, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.09em", marginBottom: 10 }}>Papers</div>
+            <div style={{ fontSize: 11, color: "var(--text-4)", marginBottom: 10 }}>Papers</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {data!.papers.slice(0, 8).map((p, i) => (
                 <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
@@ -560,17 +572,17 @@ export default function GraphPage() {
       )}
 
       {/* ── HUD: bottom-right — zoom + actions ── */}
-      <div style={{ position: "absolute", bottom: 20, right: 20, zIndex: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+      <div className="absolute z-20 bottom-3 right-3 sm:bottom-5 sm:right-5 flex flex-col items-end gap-2">
         {view === "graph" && (
           <>
             {/* Zoom controls */}
             <div style={{ ...G, display: "flex", flexDirection: "column", overflow: "hidden", padding: 0 }}>
               {([
-                { icon: <Plus size={14} />, zoom: 1.22 },
-                { icon: <Maximize2 size={13} />, zoom: null },
-                { icon: <Minus size={14} />, zoom: 0.82 },
-              ] as const).map(({ icon, zoom }, i) => (
-                <button key={i} onClick={() => (zoom === null ? zoomToFit() : zoomBy(zoom))} style={{
+                { icon: <Plus size={14} />, name: "Zoom in", zoom: 1.22 },
+                { icon: <Maximize2 size={13} />, name: "Fit everything", zoom: null },
+                { icon: <Minus size={14} />, name: "Zoom out", zoom: 0.82 },
+              ] as const).map(({ icon, name, zoom }, i) => (
+                <button key={name} aria-label={name} title={name} onClick={() => (zoom === null ? zoomToFit() : zoomBy(zoom))} style={{
                   padding: "10px 13px", background: "transparent", border: "none",
                   borderBottom: i < 2 ? "1px solid rgba(255,255,255,0.05)" : "none",
                   color: "var(--text-3)", cursor: "pointer",
@@ -584,7 +596,7 @@ export default function GraphPage() {
             </div>
 
             {/* Action buttons */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="flex sm:flex-col gap-1.5">
               <button onClick={exportPNG} style={{ ...G, padding: "8px 15px", fontSize: 12, color: "var(--text-2)", cursor: "pointer", display: "flex", alignItems: "center", gap: 7, border: "1px solid rgba(255,255,255,0.07)", transition: "all 0.18s" }}
                 onMouseEnter={e => (e.currentTarget.style.color = "var(--text-1)")}
                 onMouseLeave={e => (e.currentTarget.style.color = "var(--text-2)")}>
@@ -604,7 +616,7 @@ export default function GraphPage() {
               }}
                 onMouseEnter={e => (e.currentTarget.style.background = "rgba(124,111,255,0.27)")}
                 onMouseLeave={e => (e.currentTarget.style.background = "rgba(124,111,255,0.18)")}>
-                <Zap size={13} /> Expand
+                <Zap size={13} /> Find more links
               </button>
             </div>
           </>
@@ -625,11 +637,9 @@ export default function GraphPage() {
       {/* ── Node inspector — floating right panel ── */}
       {sel && data && view === "graph" && (
         <div style={{
-          position: "absolute", right: 20, top: "50%", transform: "translateY(-50%)",
-          zIndex: 30, width: 310, maxHeight: "80vh", overflowY: "auto",
           ...G, padding: "20px",
-        }} className="fade-up">
-          <button onClick={() => setSel(null)} style={{
+        }} className="fade-up absolute z-30 overflow-y-auto max-sm:inset-x-3 max-sm:bottom-3 max-sm:max-h-[55vh] sm:right-5 sm:top-[12vh] sm:w-[310px] sm:max-h-[76vh]">
+          <button onClick={() => setSel(null)} aria-label="Close" style={{
             position: "absolute", top: 14, right: 14, background: "transparent",
             border: "none", color: "var(--text-4)", cursor: "pointer", fontSize: 15, lineHeight: 1,
             transition: "color 0.15s",
@@ -640,19 +650,19 @@ export default function GraphPage() {
           </button>
 
           {/* Badge */}
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(124,111,255,0.14)", border: "1px solid rgba(124,111,255,0.32)", borderRadius: 999, padding: "3px 11px", fontSize: 10.5, color: "#9E94FF", fontWeight: 600, marginBottom: 15 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(124,111,255,0.14)", border: "1px solid rgba(124,111,255,0.32)", borderRadius: 999, padding: "3px 11px", fontSize: 11.5, color: "#9E94FF", fontWeight: 600, marginBottom: 15 }}>
             <span style={{ width: 3, height: 3, borderRadius: "50%", background: "#9E94FF" }} />
             {sel.degree} connection{sel.degree !== 1 ? "s" : ""}
           </div>
 
-          <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Claim</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-4)", marginBottom: 6 }}>Claim</div>
           <p style={{ fontSize: 12.5, color: "var(--text-1)", lineHeight: 1.68, marginBottom: 15 }}>{sel.claim}</p>
 
           <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 0", borderTop: "1px solid rgba(255,255,255,0.06)", borderBottom: "1px solid rgba(255,255,255,0.06)", marginBottom: 15 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: pColor(sel.paper_id, data), flexShrink: 0, boxShadow: `0 0 8px ${pColor(sel.paper_id, data)}66` }} />
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 11.5, color: "var(--text-1)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sel.paper_title}</div>
-              <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 1 }}>{sel.section} · {sel.confidence} confidence</div>
+              <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 1 }}>{sel.section}, {sel.confidence} confidence</div>
             </div>
           </div>
 
@@ -664,7 +674,7 @@ export default function GraphPage() {
             if (!conns.length) return <p style={{ fontSize: 12, color: "var(--text-4)", textAlign: "center", padding: "10px 0" }}>No relationships detected.</p>;
             return (
               <>
-                <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 9 }}>
+                <div style={{ fontSize: 11.5, color: "var(--text-4)", marginBottom: 9 }}>
                   Connections ({conns.length})
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -681,10 +691,10 @@ export default function GraphPage() {
                         onMouseLeave={e => (e.currentTarget.style.borderColor = REL[rk].line)}>
                         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 4 }}>
                           <span style={{ width: 5, height: 5, borderRadius: "50%", background: REL[rk].c }} />
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: REL[rk].c, textTransform: "capitalize" }}>{e.relationship}</span>
-                          <span style={{ fontSize: 9.5, color: "var(--text-4)", marginLeft: "auto", fontFamily: "monospace" }}>{e.similarity.toFixed(2)}</span>
+                          <span style={{ fontSize: 11.5, fontWeight: 700, color: REL[rk].c, textTransform: "capitalize" }}>{e.relationship}</span>
+                          <span style={{ fontSize: 11.5, color: "var(--text-4)", marginLeft: "auto", fontFamily: "monospace" }}>{e.similarity.toFixed(2)}</span>
                         </div>
-                        {other && <div style={{ fontSize: 10.5, color: "var(--text-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{other.paper_title}</div>}
+                        {other && <div style={{ fontSize: 11.5, color: "var(--text-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{other.paper_title}</div>}
                       </button>
                     );
                   })}
@@ -694,7 +704,7 @@ export default function GraphPage() {
           })()}
 
           <Link href="/contradictions" style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "#9E94FF", fontWeight: 500, textDecoration: "none" }}>
-            View full scan →
+            Open contradictions
           </Link>
         </div>
       )}
@@ -713,8 +723,9 @@ export default function GraphPage() {
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 20 }}>
           <div style={{ ...G, padding: "44px 54px", textAlign: "center", maxWidth: 420 }}>
             <Network size={34} style={{ color: "#9E94FF", margin: "0 auto 18px", display: "block" }} />
-            <div style={{ fontSize: 20, fontWeight: 700, color: "var(--text-1)", marginBottom: 8 }}>Need at least 2 papers</div>
-            <div style={{ fontSize: 13, color: "var(--text-3)", lineHeight: 1.65 }}>Add papers and run a contradiction scan to grow the knowledge graph.</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: "var(--text-1)", marginBottom: 8 }}>Add at least two papers</div>
+            <div style={{ fontSize: 13, color: "var(--text-3)", lineHeight: 1.65 }}>The graph is drawn from a contradiction scan, which compares claims between papers.</div>
+            <Link href="/add-papers" style={{ display: "inline-block", marginTop: 20, padding: "10px 16px", borderRadius: "var(--r-md)", background: "var(--gen-solid)", color: "#fff", fontSize: 13, fontWeight: 500 }}>Add papers</Link>
           </div>
         </div>
       )}
@@ -725,7 +736,7 @@ export default function GraphPage() {
             <Network size={34} style={{ color: "#9E94FF", margin: "0 auto 18px", display: "block" }} />
             <div style={{ fontSize: 20, fontWeight: 700, color: "var(--text-1)", marginBottom: 8 }}>Build the knowledge graph</div>
             <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.68, marginBottom: 22 }}>
-              Every claim becomes a node. Edges show where papers support, contradict, or nuance each other. Reads from your existing scan — no extra API cost.
+              Every claim becomes a node. Edges show where papers support, contradict, or nuance each other. Reads from your existing scan, at no extra API cost.
             </div>
             <button onClick={refresh} style={{
               padding: "11px 26px", fontSize: 14, fontWeight: 600,
@@ -759,7 +770,7 @@ export default function GraphPage() {
                 ← All clusters
               </button>
               <div style={{ ...G, padding: "26px 30px", marginBottom: 18 }}>
-                <div style={{ fontSize: 10, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.09em", marginBottom: 7 }}>Debate cluster</div>
+                <div style={{ fontSize: 11, color: "var(--text-4)", marginBottom: 7 }}>Debate cluster</div>
                 <div style={{ fontSize: 24, fontWeight: 800, color: "var(--text-1)", marginBottom: 8, letterSpacing: "-0.02em" }}>{selCluster.name}</div>
                 {selCluster.research_question && <div style={{ fontSize: 14, color: "var(--text-2)", fontStyle: "italic", marginBottom: 10, lineHeight: 1.55 }}>&ldquo;{selCluster.research_question}&rdquo;</div>}
                 {selCluster.description && <div style={{ fontSize: 13, color: "var(--text-3)", lineHeight: 1.68, marginBottom: 20 }}>{selCluster.description}</div>}
@@ -773,7 +784,7 @@ export default function GraphPage() {
                   ].map(({ label, val, color }) => (
                     <div key={label} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 11, padding: "12px 20px", textAlign: "center" }}>
                       <div style={{ fontSize: 24, fontWeight: 700, color, lineHeight: 1 }}>{val}</div>
-                      <div style={{ fontSize: 9.5, color: "var(--text-4)", marginTop: 5, textTransform: "uppercase", letterSpacing: "0.07em" }}>{label}</div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-4)", marginTop: 5, textTransform: "uppercase", letterSpacing: "0.07em" }}>{label}</div>
                     </div>
                   ))}
                 </div>
@@ -785,7 +796,7 @@ export default function GraphPage() {
                 return (
                   <div className="grid grid-cols-1 md:grid-cols-[1fr_270px] gap-4">
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{cNodes.length} claims</div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{cNodes.length} claims</div>
                       {cNodes.map(n => {
                         const ne = cEdges.filter(e => e.source === n.id || e.target === n.id);
                         return (
@@ -799,7 +810,7 @@ export default function GraphPage() {
                               <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                                 {ne.slice(0, 3).map((e, i) => {
                                   const rk = e.relationship as keyof typeof REL;
-                                  return <span key={i} style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10, fontWeight: 600, background: REL[rk].dim, color: REL[rk].c, border: `1px solid ${REL[rk].line}` }}>{e.relationship}</span>;
+                                  return <span key={i} style={{ padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 600, background: REL[rk].dim, color: REL[rk].c, border: `1px solid ${REL[rk].line}` }}>{e.relationship}</span>;
                                 })}
                               </div>
                             )}
@@ -808,7 +819,7 @@ export default function GraphPage() {
                       })}
                     </div>
                     <div style={{ ...G, padding: "18px", alignSelf: "start", position: "sticky", top: 20 }}>
-                      <div style={{ fontSize: 9.5, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 13 }}>Breakdown</div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-4)", marginBottom: 13 }}>Breakdown</div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 9, marginBottom: 18 }}>
                         {[{ type: "contradiction" as const, count: selCluster.contradiction_count }, { type: "nuance" as const, count: selCluster.nuance_count }, { type: "support" as const, count: selCluster.support_count }].filter(x => x.count > 0).map(({ type, count }) => (
                           <div key={type} style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -830,7 +841,7 @@ export default function GraphPage() {
             /* ── Cluster list ── */
             <div style={{ maxWidth: 980, margin: "0 auto" }}>
               <div style={{ fontSize: 12, color: "var(--text-4)", marginBottom: 20, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-                {clusters.length} debate cluster{clusters.length !== 1 ? "s" : ""} · sorted by conflict density
+                {clusters.length} debate cluster{clusters.length !== 1 ? "s" : ""}, most conflict first
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(400px, 100%), 1fr))", gap: 13 }}>
                 {clusters.map(c => {
@@ -842,8 +853,8 @@ export default function GraphPage() {
                       onMouseEnter={e => { e.currentTarget.style.borderColor = "rgba(124,111,255,0.35)"; e.currentTarget.style.background = "rgba(18,21,32,0.92)"; }}
                       onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)"; e.currentTarget.style.background = "rgba(15,18,26,0.86)"; }}>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 11 }}>
-                        {c.contradiction_count > 0 && <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "rgba(255,92,92,0.14)", color: "var(--contra)", border: "1px solid rgba(255,92,92,0.3)" }}>{c.contradiction_count} conflicts</span>}
-                        {c.support_count > 0 && <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "rgba(61,212,160,0.14)", color: "var(--support)", border: "1px solid rgba(61,212,160,0.3)" }}>{c.support_count} support</span>}
+                        {c.contradiction_count > 0 && <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "rgba(255,92,92,0.14)", color: "var(--contra)", border: "1px solid rgba(255,92,92,0.3)" }}>{c.contradiction_count} conflicts</span>}
+                        {c.support_count > 0 && <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "rgba(61,212,160,0.14)", color: "var(--support)", border: "1px solid rgba(61,212,160,0.3)" }}>{c.support_count} support</span>}
                       </div>
                       <div style={{ fontSize: 17, fontWeight: 800, color: "var(--text-1)", marginBottom: 5, letterSpacing: "-0.015em" }}>{c.name}</div>
                       {c.research_question && <div style={{ fontSize: 12.5, color: "var(--text-3)", fontStyle: "italic", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>&ldquo;{c.research_question}&rdquo;</div>}
@@ -854,7 +865,7 @@ export default function GraphPage() {
                         <div style={{ flex: 1, height: 3, background: "rgba(255,255,255,0.06)", borderRadius: 999, overflow: "hidden" }}>
                           <div style={{ height: "100%", width: `${density}%`, background: barColor, borderRadius: 999, boxShadow: `0 0 6px ${barColor}88` }} />
                         </div>
-                        <span style={{ fontSize: 10, color: "var(--text-4)", flexShrink: 0 }}>{density}%</span>
+                        <span style={{ fontSize: 11, color: "var(--text-4)", flexShrink: 0 }}>{density}%</span>
                       </div>
                     </button>
                   );
