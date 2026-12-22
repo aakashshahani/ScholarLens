@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -58,8 +59,35 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
                     minconn=1,
                     maxconn=_POOL_MAX,
                     dsn=settings.database_url,
+                    # Without these a database that has gone away holds a request for minutes.
+                    connect_timeout=10,
+                    keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+                    application_name="scholarlens",
                 )
     return _pool
+
+
+# A pooled connection can die while nobody uses it: poolers close idle ones, and a database
+# restart closes them all. The next request would then fail for no reason of its own, so one
+# that has sat idle, or was last used before some other connection broke, is tried first.
+_IDLE_CHECK_S = 30
+_last_used: dict[int, float] = {}
+_last_failure = 0.0
+
+
+def _alive(conn) -> bool:
+    if conn.closed:
+        return False
+    used = _last_used.get(id(conn))
+    if used is None or (time.monotonic() - used < _IDLE_CHECK_S and used > _last_failure):
+        return True
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
+        conn.rollback()
+        return True
+    except psycopg2.Error:
+        return False
 
 
 @contextmanager
@@ -71,6 +99,7 @@ def pooled_connection():
     leak a connection nor leave one stuck in an aborted transaction. A
     connection the server dropped (idle timeout, pooler restart) is discarded
     instead of being handed to the next caller."""
+    global _last_failure
     if not _pool_slots.acquire(timeout=_POOL_WAIT_SECONDS):
         raise psycopg2.pool.PoolError("Timed out waiting for a database connection")
     pool = None
@@ -78,16 +107,16 @@ def pooled_connection():
     discard = False
     try:
         pool = _get_pool()
-        conn = pool.getconn()
-        if conn.closed:
+        while not _alive(conn := pool.getconn()):
+            _last_used.pop(id(conn), None)
             pool.putconn(conn, close=True)
-            conn = pool.getconn()
         conn.cursor_factory = RealDictCursor
         yield conn
         conn.commit()
     except Exception as exc:
         if isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError)):
             discard = True
+            _last_failure = time.monotonic()
         if conn is not None and not conn.closed:
             try:
                 conn.rollback()
@@ -96,8 +125,13 @@ def pooled_connection():
         raise
     finally:
         if conn is not None and pool is not None:
+            discard = discard or bool(conn.closed)
+            if discard:
+                _last_used.pop(id(conn), None)
+            else:
+                _last_used[id(conn)] = time.monotonic()
             try:
-                pool.putconn(conn, close=discard or bool(conn.closed))
+                pool.putconn(conn, close=discard)
             except Exception:
                 pass
         _pool_slots.release()
