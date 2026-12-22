@@ -151,6 +151,11 @@ class Settings:
     rate_limit_storage_uri: str = field(
         default_factory=lambda: os.getenv("RATE_LIMIT_STORAGE_URI", "") or "memory://"
     )
+    # The header holding the visitor's address, which the limits before sign-in are keyed on.
+    # X-Forwarded-For can't be used: Render keeps whatever the visitor put in it, so a new made-up
+    # address per request meant no limit at all. Cloudflare, in front of Render, sets this one.
+    client_ip_header: str = field(default_factory=lambda: _env_str(
+        "CLIENT_IP_HEADER", "CF-Connecting-IP" if os.getenv("RENDER") else ""))
     rl_default: str = field(default_factory=lambda: _env_str("RL_DEFAULT", "1000/hour"))
     rl_upload: str = field(default_factory=lambda: _env_str("RL_UPLOAD", "10/hour"))
     rl_contradictions: str = field(default_factory=lambda: _env_str("RL_CONTRADICTIONS", "20/hour"))

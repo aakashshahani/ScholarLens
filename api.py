@@ -103,7 +103,13 @@ def _rate_key(request: Request) -> str:
     # one visitor use up everyone's quota: they're limited per IP instead.
     if user and hasattr(user, "id") and not authlib.is_demo_user(user):
         return f"user:{user.id}"
-    return get_remote_address(request)
+    return _client_ip(request)
+
+
+def _client_ip(request: Request) -> str:
+    header = settings.client_ip_header
+    return (header and request.headers.get(header)) or get_remote_address(request)
+
 
 limiter = Limiter(
     key_func=_rate_key,
@@ -882,7 +888,7 @@ def health_root():
 
 
 @app.api_route("/api/ready", methods=["GET", "HEAD"])
-@limiter.limit("60/minute", key_func=get_remote_address)
+@limiter.limit("60/minute", key_func=_client_ip)
 def ready(request: Request):
     """Can the app do its job? For uptime checks: 503 when the database doesn't answer. Also
     says which commit is running, so a deploy can be confirmed."""
