@@ -52,6 +52,13 @@ def test_display_names_are_sanitised(name, expected):
     ("intranet.local", "10.0.0.5"),
     ("router.local", "192.168.1.1"),
     ("v6.local", "::1"),
+    # Ordinary names, so it is the address that refuses them and not the name.
+    ("papers.example.com", "127.0.0.1"),
+    ("papers.example.com", "10.0.0.5"),
+    ("papers.example.com", "192.168.1.1"),
+    ("papers.example.com", "169.254.169.254"),
+    ("papers.example.com", "100.64.0.1"),       # carrier-grade NAT, used inside clouds
+    ("papers.example.com", "fd00::5"),
 ])
 def test_pdf_downloads_refuse_private_addresses(monkeypatch, host, addr):
     family = socket.AF_INET6 if ":" in addr else socket.AF_INET
