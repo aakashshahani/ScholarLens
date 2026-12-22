@@ -23,6 +23,7 @@ Env:
   MONITOR_RELEVANCE_MIN    minimum library-similarity to keep a paper (0.3)
 """
 
+import logging
 import os
 import sys
 import time
@@ -34,6 +35,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agents.monitoring_agent import MonitoringAgent, MonitorTopic
 from db import Database
+from utils.log import configure as configure_logging
+
+log = logging.getLogger(__name__)
 
 _WEEKLY_SLACK = timedelta(hours=1)
 
@@ -68,7 +72,7 @@ def run(db: Database | None = None, monitor: MonitoringAgent | None = None) -> i
     relevance_min = float(os.getenv("MONITOR_RELEVANCE_MIN", "0.3"))
 
     users = db.list_users_with_active_topics()
-    print(f"[monitor-worker] {len(users)} user(s) with active topics")
+    log.info(f"[monitor-worker] {len(users)} user(s) with active topics")
 
     scanned = 0
     for user in users:
@@ -79,7 +83,7 @@ def run(db: Database | None = None, monitor: MonitoringAgent | None = None) -> i
             MonitorTopic(name=t.name, keywords=t.keywords, sources=t.sources)
             for t in active
         ]
-        print(f"[monitor-worker] scanning {len(topics)} topic(s) for {user.email}")
+        log.info(f"[monitor-worker] scanning {len(topics)} topic(s) for user {user.id}")
         try:
             _results, email_sent, email_error, failed = monitor.run_scan_persisted(
                 topics=topics,
@@ -91,22 +95,23 @@ def run(db: Database | None = None, monitor: MonitoringAgent | None = None) -> i
             for t in active:
                 db.update_topic_scanned_at(t.id)
             if email_error:
-                print(f"[monitor-worker]   email: {email_error}")
+                log.warning(f"[monitor-worker]   email: {email_error}")
             elif email_sent:
-                print(f"[monitor-worker]   digest emailed to {user.digest_recipient}")
+                log.info("[monitor-worker]   digest emailed")
             if failed:
-                print(f"[monitor-worker]   sources unavailable: {', '.join(failed)}")
+                log.warning(f"[monitor-worker]   sources unavailable: {', '.join(failed)}")
             scanned += 1
         except Exception as e:  # noqa: BLE001 — one user's failure shouldn't abort the run
-            print(f"[monitor-worker]   FAILED for {user.email}: {e}")
+            log.warning(f"[monitor-worker]   FAILED for user {user.id}: {type(e).__name__}: {e}")
 
-    print(f"[monitor-worker] done — scanned {scanned}/{len(users)} user(s)")
+    log.info(f"[monitor-worker] done — scanned {scanned}/{len(users)} user(s)")
     return scanned
 
 
 if __name__ == "__main__":
+    configure_logging()
     started = time.time()
     try:
         run()
     finally:
-        print(f"[monitor-worker] elapsed {time.time() - started:.1f}s")
+        log.info(f"[monitor-worker] elapsed {time.time() - started:.1f}s")

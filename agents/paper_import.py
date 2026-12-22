@@ -14,6 +14,7 @@ Uses the requests library with built-in retry and backoff.
 """
 
 import ipaddress
+import logging
 import os
 import re
 import socket
@@ -29,6 +30,8 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from config import UPLOAD_DIR, settings
+
+log = logging.getLogger(__name__)
 
 # ── HTTP Session with Retry ──────────────────────────────────
 
@@ -150,7 +153,7 @@ def _fetch_pdf(url: str, path: Path, source: str, wait_seconds: float) -> Path |
             raise ValueError("empty response")
         return path
     except Exception as e:  # noqa: BLE001
-        print(f"PDF download failed ({source}): {e}")
+        log.warning(f"PDF download failed ({source}): {e}")
         try:
             path.unlink(missing_ok=True)
         except OSError:
@@ -224,7 +227,7 @@ class ArxivSource:
             }, timeout=(10, 45))
             resp.raise_for_status()
         except Exception as e:
-            print(f"arXiv search failed: {e}")
+            log.warning(f"arXiv search failed: {e}")
             raise SourceUnavailable(str(e)) from e
         return self._parse(resp.text)
 
@@ -238,7 +241,7 @@ class ArxivSource:
             resp = _session.get(self.BASE, params={"id_list": arxiv_id}, timeout=(10, 30))
             resp.raise_for_status()
         except Exception as e:
-            print(f"arXiv fetch failed: {e}")
+            log.warning(f"arXiv fetch failed: {e}")
             return None
 
         results = self._parse(resp.text)
@@ -405,7 +408,7 @@ class OpenAlexSource:
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
-            print(f"OpenAlex search failed: {e}")
+            log.warning(f"OpenAlex search failed: {e}")
             raise SourceUnavailable(str(e)) from e
 
         results = []
@@ -446,7 +449,7 @@ class SemanticScholarSource:
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
-            print(f"Semantic Scholar search failed: {e}")
+            log.warning(f"Semantic Scholar search failed: {e}")
             raise SourceUnavailable(str(e)) from e
 
         return [self._to_result(p) for p in data.get("data", []) if p.get("title")]
@@ -471,7 +474,7 @@ class SemanticScholarSource:
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
-            print(f"S2 citations lookup failed for {paper_ref}: {e}")
+            log.warning(f"S2 citations lookup failed for {paper_ref}: {e}")
             raise SourceUnavailable(str(e)) from e
         out = []
         for item in data.get("data", []):
@@ -525,7 +528,7 @@ class SemanticScholarSource:
             resp.raise_for_status()
             paper = resp.json()
         except Exception as e:
-            print(f"Semantic Scholar DOI lookup failed: {e}")
+            log.warning(f"Semantic Scholar DOI lookup failed: {e}")
             return None
         return self._to_result(paper) if paper.get("title") else None
 

@@ -10,12 +10,15 @@ It is not run again by itself: the work costs money, so asking again is the user
 """
 
 import json
+import logging
 import threading
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from fastapi.encoders import jsonable_encoder
+
+log = logging.getLogger(__name__)
 
 HEARTBEAT_S = 20
 LOST_AFTER_S = 90            # several missed heartbeats, so a slow database isn't a lost worker
@@ -101,7 +104,7 @@ class JobStore:
                 cur.execute("UPDATE background_jobs SET status = %s, result = %s, error = %s WHERE id = %s",
                             (status, payload, error, job_id))
         except Exception as e:
-            print(f"[job {job_id}] could not record '{status}': {type(e).__name__}: {e}")
+            log.warning(f"[job {job_id}] could not record '{status}': {type(e).__name__}: {e}")
 
     def get(self, job_id: str, user_id: str) -> dict | None:
         """The user's own job, or None."""
@@ -154,7 +157,7 @@ class JobStore:
             try:
                 self.beat()
             except Exception as e:
-                print(f"[jobs] heartbeat failed: {type(e).__name__}: {e}")
+                log.warning(f"[jobs] heartbeat failed: {type(e).__name__}: {e}")
 
 
 def _dump(result) -> str:
