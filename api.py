@@ -20,6 +20,7 @@ import re
 import secrets
 import threading
 import uuid
+from collections.abc import Callable
 from typing import Annotated, NamedTuple
 
 import psycopg2.errors
@@ -122,11 +123,11 @@ def _body_limit(path: str) -> int:
     return _MAX_JSON_BODY
 
 
-class _BodySizeLimit:
 class _BodyTooLarge(Exception):
     """Raised into the app when a body passes the cap, to stop it reading."""
 
 
+class _BodySizeLimit:
     """413 for a body over the path's cap, by its declared Content-Length or, if
     that is missing or wrong, by the bytes received. Pure ASGI, added inside
     CORS so the browser can read the 413."""
@@ -213,11 +214,11 @@ async def _security_headers(request: Request, call_next):
 # have their own more-specific handlers and are unaffected.
 @app.exception_handler(LLMBudgetExceeded)
 async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
-    # The shared server key has hit today's spending cap. Say so plainly:
     if isinstance(exc, LLMBudgetUnavailable):
         return JSONResponse(status_code=503, content={
             "detail": "The shared AI key is paused because today's budget can't be checked. "
                       "Add your own Anthropic key in Settings, or try again in a few minutes."})
+    # The shared server key has hit today's spending cap. Say so plainly:
     # a user with their own key is unaffected and can keep working.
     return JSONResponse(status_code=503, content={
         "detail": "The shared AI budget for today is used up. Add your own Anthropic key "
@@ -1262,21 +1263,28 @@ def _new_job(user_id: str, endpoint: str, *, track_active: bool = True,
              fingerprint: str | None = None) -> str:
     """Create a new job entry. Returns job_id. track_active=False for jobs that
     finish immediately (cache hits) so they never displace a running job.
-    fingerprint identifies the request (see _job_fingerprint)."""
-    job_id = str(uuid.uuid4())
+    fingerprint identifies the request (see _job_fingerprint). Work that must
+    not run twice goes through _start_job instead."""
     with _jobs_lock:
-        _purge_jobs_locked()
-        _jobs[job_id] = {
-            "status": "running",
-            "result": None,
-            "error": None,
-            "user_id": user_id,
-            "endpoint": endpoint,
-            "fingerprint": fingerprint,
-            "created_at": _time.time(),
-        }
-        if track_active:
-            _active_jobs[f"{user_id}:{endpoint}"] = job_id
+        return _new_job_locked(user_id, endpoint, track_active=track_active, fingerprint=fingerprint)
+
+
+def _new_job_locked(user_id: str, endpoint: str, *, track_active: bool = True,
+                    fingerprint: str | None = None) -> str:
+    """_new_job for a caller that already holds _jobs_lock."""
+    job_id = str(uuid.uuid4())
+    _purge_jobs_locked()
+    _jobs[job_id] = {
+        "status": "running",
+        "result": None,
+        "error": None,
+        "user_id": user_id,
+        "endpoint": endpoint,
+        "fingerprint": fingerprint,
+        "created_at": _time.time(),
+    }
+    if track_active:
+        _active_jobs[f"{user_id}:{endpoint}"] = job_id
     return job_id
 
 
@@ -1329,21 +1337,45 @@ def _job_fingerprint(*parts) -> str:
     return _hashlib.sha256(blob.encode()).hexdigest()
 
 
-def _get_or_reuse_job(user_id: str, endpoint: str, fingerprint: str | None = None) -> str | None:
-    """The user's running job for this endpoint if it was started by the same
-    request, so a retry or a second tab attaches to it. A running job for a
-    different request is a 409: returning it would hand back answers to a
-    question (or scope, or threshold) the caller didn't ask."""
+def _start_job(user_id: str, endpoint: str, fingerprint: str | None = None,
+               prepare: Callable[[], object] | None = None) -> tuple[str, bool, object]:
+    """Attach to the user's running job for this request, or start one.
+
+    Returns (job_id, created, prepared). Looking for a running job and
+    registering a new one happen under one lock: as two steps, two tabs could
+    both find nothing and both start a paid scan. Only the request that created
+    the job may schedule work for it.
+
+    A running job for a different request is a 409: returning it would hand back
+    answers to a question (or scope, or threshold) the caller didn't ask.
+
+    `prepare` does what only the creator should do (resolve the key, charge the
+    free action). It runs outside the lock because it uses the database. If it
+    raises, the job is settled as failed, so a 402 never leaves a phantom
+    "running" job behind."""
     with _jobs_lock:
-        key = f"{user_id}:{endpoint}"
-        existing = _active_jobs.get(key)
+        existing = _active_jobs.get(f"{user_id}:{endpoint}")
         if existing and existing in _jobs and _jobs[existing]["status"] == "running":
             if _jobs[existing].get("fingerprint") != fingerprint:
                 raise HTTPException(status_code=409,
                                     detail="A different request of this kind is already running. "
                                            "Try again when it finishes.")
-            return existing
-    return None
+            return existing, False, None
+        job_id = _new_job_locked(user_id, endpoint, fingerprint=fingerprint)
+    try:
+        prepared = prepare() if prepare else None
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            _fail_job(job_id, str(e.detail))
+        else:
+            _fail_job_from(job_id, e)
+        raise
+    return job_id, True, prepared
+
+
+def _key_and_model(user: User) -> tuple[str | None, str]:
+    """What a paid job needs from its creator: a key and a metered model."""
+    return authlib.resolve_user_api_key(user), _resolve_model_and_meter(user)
 
 
 def _ask_bg(job_id: str, question: str, paper_id: str | None,
@@ -1384,14 +1416,10 @@ def ask_question(request: Request, req: AskRequest,
         _finish_job(job_id, {"answer": entry["answer"], "sources": entry.get("sources", []), "cached": True})
         return {"job_id": job_id, "status": "done", "cached": True}
     fingerprint = _job_fingerprint(req.model_dump())
-    existing = _get_or_reuse_job(user.id, "ask", fingerprint)
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    # Resolve key + meter BEFORE registering the job: a 402 here must not leave
-    # a phantom "running" job that every later request would reuse.
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
-    job_id = _new_job(user.id, "ask", fingerprint=fingerprint)
+    job_id, created, prepared = _start_job(user.id, "ask", fingerprint, lambda: _key_and_model(user))
+    if not created:
+        return {"job_id": job_id, "status": "running"}
+    api_key, model = prepared
     background_tasks.add_task(
         _ask_bg, job_id, req.question, req.paper_id,
         _owned_ids(user), api_key, model, _cache_key, history,
@@ -1576,12 +1604,10 @@ def run_contradictions(request: Request, req: ContradictionRequest,
     if not scope:
         return {"job_id": None, "status": "done", "result": []}
     fingerprint = _job_fingerprint(req.model_dump(), sorted(scope))
-    existing = _get_or_reuse_job(user.id, "contradictions", fingerprint)
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
-    job_id = _new_job(user.id, "contradictions", fingerprint=fingerprint)
+    job_id, created, prepared = _start_job(user.id, "contradictions", fingerprint, lambda: _key_and_model(user))
+    if not created:
+        return {"job_id": job_id, "status": "running"}
+    api_key, model = prepared
     background_tasks.add_task(
         _contradiction_bg, job_id, scope,
         req.similarity_threshold, req.max_pairs, api_key, model, user.id,
@@ -1683,12 +1709,10 @@ def generate_hypotheses(request: Request, req: HypothesisRequest,
     if not scope:
         return {"job_id": None, "status": "done", "result": []}
     fingerprint = _job_fingerprint(req.model_dump(), sorted(scope))
-    existing = _get_or_reuse_job(user.id, "hypotheses", fingerprint)
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
-    job_id = _new_job(user.id, "hypotheses", fingerprint=fingerprint)
+    job_id, created, prepared = _start_job(user.id, "hypotheses", fingerprint, lambda: _key_and_model(user))
+    if not created:
+        return {"job_id": job_id, "status": "running"}
+    api_key, model = prepared
     background_tasks.add_task(
         _hypothesis_bg, job_id, req.research_question, scope,
         req.num_hypotheses, req.refresh, api_key, model, user.id,
@@ -1891,11 +1915,6 @@ def monitor_scan(request: Request, req: MonitorRequest,
                  background_tasks: BackgroundTasks,
                  user: User = Depends(authlib.get_current_user)):
     """Run monitoring scan — returns job_id immediately, scans in background."""
-    fingerprint = _job_fingerprint(req.model_dump())
-    existing = _get_or_reuse_job(user.id, "monitor_scan", fingerprint)
-    if existing:
-        return {"job_id": existing, "status": "running"}
-
     # The digest is sent from the server's mail account, so it may only go to
     # the caller's own addresses — never an arbitrary recipient.
     recipient = (req.email or "").strip() or None
@@ -1912,9 +1931,11 @@ def monitor_scan(request: Request, req: MonitorRequest,
         )
         for t in req.topics
     ]
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
-    job_id = _new_job(user.id, "monitor_scan", fingerprint=fingerprint)
+    fingerprint = _job_fingerprint(req.model_dump())
+    job_id, created, prepared = _start_job(user.id, "monitor_scan", fingerprint, lambda: _key_and_model(user))
+    if not created:
+        return {"job_id": job_id, "status": "running"}
+    api_key, model = prepared
     background_tasks.add_task(
         _monitor_scan_bg, job_id, topics, recipient,
         req.max_per_source, req.relevance_threshold,
@@ -2067,10 +2088,9 @@ def _citations_bg(job_id: str, user_id: str):
 def scan_citations(request: Request, background_tasks: BackgroundTasks,
                    user: User = Depends(authlib.get_current_user)):
     """Find recent papers citing the user's library — background job."""
-    existing = _get_or_reuse_job(user.id, "citations")
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    job_id = _new_job(user.id, "citations")
+    job_id, created, _ = _start_job(user.id, "citations")
+    if not created:
+        return {"job_id": job_id, "status": "running"}
     background_tasks.add_task(_citations_bg, job_id, user.id)
     return {"job_id": job_id, "status": "running"}
 
@@ -2088,10 +2108,9 @@ def _author_scan_bg(job_id: str, user_id: str):
 def scan_authors(request: Request, background_tasks: BackgroundTasks,
                  user: User = Depends(authlib.get_current_user)):
     """Find new papers by followed authors — background job."""
-    existing = _get_or_reuse_job(user.id, "author_scan")
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    job_id = _new_job(user.id, "author_scan")
+    job_id, created, _ = _start_job(user.id, "author_scan")
+    if not created:
+        return {"job_id": job_id, "status": "running"}
     background_tasks.add_task(_author_scan_bg, job_id, user.id)
     return {"job_id": job_id, "status": "running"}
 
@@ -2427,12 +2446,10 @@ def detect_clusters(request: Request, req: ClusterRequest,
     if not scope:
         return {"job_id": None, "status": "done", "result": []}
     fingerprint = _job_fingerprint(req.model_dump(), sorted(scope))
-    existing = _get_or_reuse_job(user.id, "clusters", fingerprint)
-    if existing:
-        return {"job_id": existing, "status": "running"}
-    api_key = authlib.resolve_user_api_key(user)
-    model = _resolve_model_and_meter(user)
-    job_id = _new_job(user.id, "clusters", fingerprint=fingerprint)
+    job_id, created, prepared = _start_job(user.id, "clusters", fingerprint, lambda: _key_and_model(user))
+    if not created:
+        return {"job_id": job_id, "status": "running"}
+    api_key, model = prepared
     background_tasks.add_task(_cluster_bg, job_id, scope, api_key, model, user.id)
     return {"job_id": job_id, "status": "running"}
 
