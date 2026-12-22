@@ -22,7 +22,7 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | **How well** | The contradiction judge has no held-out score yet. On the 30 hand-labelled pairs its prompt was tuned on, it reaches macro-F1 0.788 (kappa 0.683). Search reaches nDCG@5 0.98 with a reranker, on a small test of 25 queries with 5 to 7 passages each |
 | **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a cap per scan (50 pairs by default, 120 at most) keeps the number of LLM calls bounded: 10 papers of 10 claims each have ~4,500 cross-paper pairs. How many real contradictions the cap leaves out isn't measured. Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 268 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 301 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, contradictions, hypotheses, search, monitor" width="780"></p>
@@ -337,7 +337,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 268 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 301 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private (and kept in Postgres, so a finished result survives a restart), and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -443,7 +443,7 @@ App at `http://localhost:3000`.
 
 ```
 scholarlens/
-  api.py                    FastAPI, all REST endpoints (auth-gated, per-user scoped)
+  api.py                    Puts the FastAPI app together: middleware, error answers, routers
   auth.py                   Auth: bcrypt passwords, sessions, Fernet key encryption, get_current_user
   clerk_auth.py             Clerk JWT verification + identity linking (used when AUTH_PROVIDER=clerk)
   config/
@@ -451,8 +451,25 @@ scholarlens/
   db/
     database.py             Postgres data layer (psycopg2): users, sessions, papers, claims, relationships, caches
     library_store.py        Reviews, shared reports, whole-library export, account deletion
-  routes/
-    library.py              Endpoints for the above
+  routes/                   One file per part of the app (auth-gated, per-user scoped)
+    auth.py                 Accounts, sessions, the demo login, settings
+    papers.py               Listing, uploading, analysing, tagging, citing and deleting papers
+    search.py               Semantic search and Ask
+    contradictions.py       Scans, their results, feedback, export
+    hypotheses.py           Generation, saved runs, feedback, export
+    imports.py              arXiv, Semantic Scholar and OpenAlex search and import
+    monitor.py              Topics, followed authors, citations, the email digest
+    graph.py                Knowledge graph and clusters
+    insights.py             The dashboard's insight feed
+    library.py              Reviews, shared reports, library export, account deletion
+    system.py               Health checks, admin maintenance, job polling
+  server/
+    services.py             The database, the agents and the rate limiter, created once
+    access.py               Ownership checks, the admin gate, the free-tier limits
+    background.py           Background jobs: start one per user and feature, finish, fail safely
+    caches.py               Insight and Ask caches
+    middleware.py           Request size limits, clean 500s
+    scheduler.py            Daily monitor scan and nightly clean-up
   agents/
     pdf_analyst.py          Parallel 6-type analysis pipeline + single-pass RAG (ask)
     contradiction_agent.py  Two-stage pipeline (BM25+dense → LLM judge), eval harness support
@@ -468,6 +485,7 @@ scholarlens/
     vector_store.py         pgvector wrapper, embed/search/rerank, HNSW index, cosine via <=>
     bm25_index.py           Lexical retrieval index for the hybrid Stage-1 pass
     evidence_strength.py    Computed evidence-strength scoring from a claim's stated cues
+    citations.py            A paper as BibTeX, RIS, APA, Chicago or MLA
     agreement.py            Judge vs reader agreement: Wilson range, Cohen's kappa
   eval/
     gold_claims.json        42 claim pairs across 3 domains, train/test split (contradiction judge)
@@ -475,7 +493,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    268 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    301 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -573,7 +591,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 268 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 301 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 

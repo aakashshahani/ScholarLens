@@ -3,7 +3,7 @@
 | Part | Host | Deploys |
 |---|---|---|
 | Site (`frontend/`) | Vercel, Hobby | on push to `main` |
-| API (`api.py`) | Render, free web service | on push to `main` |
+| API (`api.py`, `routes/`, `server/`) | Render, free web service | on push to `main` |
 | Database | Supabase, free Postgres with pgvector | the API adds missing tables and columns when it starts |
 
 ## Settings

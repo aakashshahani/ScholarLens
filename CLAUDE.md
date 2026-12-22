@@ -1,6 +1,6 @@
 # ScholarLens: notes for AI coding agents
 
-FastAPI backend (`api.py`, `agents/`, `db/`, `utils/`) and a Next.js 16 frontend (`frontend/`) over Postgres with pgvector. Read `README.md` for the architecture and `CASE_STUDY.md` for what is measured and what is not.
+FastAPI backend (`api.py`, `routes/`, `server/`, `agents/`, `db/`, `utils/`) and a Next.js 16 frontend (`frontend/`) over Postgres with pgvector. Read `README.md` for the architecture and `CASE_STUDY.md` for what is measured and what is not.
 
 ## Rules the code and tests enforce (do not weaken them)
 
