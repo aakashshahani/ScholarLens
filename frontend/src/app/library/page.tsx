@@ -160,6 +160,15 @@ export default function LibraryPage() {
     }
   };
 
+  const exportLibrary = async (what: "bibtex" | "ris" | "claims") => {
+    try {
+      if (what === "claims") downloadBlob(await api.libraryClaims(), "claims.csv");
+      else downloadBlob(await api.libraryCitations(what), what === "ris" ? "library.ris" : "library.bib");
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Export failed. Please try again.");
+    }
+  };
+
   const SORT_LABELS: Record<SortKey, string> = {
     recent: "Recent", coverage: "Coverage", title: "A–Z", year: "Year",
   };
@@ -205,7 +214,7 @@ export default function LibraryPage() {
           </button>
         ))}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
           {/* Sort */}
           <div className="flex items-center gap-1 text-[11px] text-[var(--text-3)]">
             <ArrowUpDown size={11} />
@@ -216,6 +225,18 @@ export default function LibraryPage() {
               </button>
             ))}
           </div>
+          {/* The whole library, whatever the filter shows */}
+          {papers.length > 0 && (
+            <div className="flex items-center gap-1 text-[11px] text-[var(--text-3)]" role="group" aria-label="Export the whole library">
+              <Download size={11} />
+              {([["bibtex", "BibTeX", "Every paper's citation, for LaTeX or Zotero"], ["ris", "RIS", "Every paper's citation, for Zotero, EndNote or Mendeley"],
+                ["claims", "Claims CSV", "Every claim with its quote and conditions, for a spreadsheet"]] as const).map(([what, label, hint]) => (
+                <button key={what} onClick={() => exportLibrary(what)} title={hint} className="px-2 py-0.5 rounded t-all hover:text-[var(--text-1)]">
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Bulk mode */}
           <button onClick={() => { setBulkMode((b) => !b); setCheckedIds(new Set()); }}
             className={`text-[11px] px-2.5 py-1 rounded border t-all ${
@@ -268,7 +289,7 @@ export default function LibraryPage() {
         <EmptyState icon={<BookOpen size={20} />} title="No papers match"
           hint={papers.length === 0 ? "Upload a paper to get started" : "Try a different filter"} />
       ) : (
-        <div className="grid grid-cols-[1fr_320px] gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
 
           {/* ── Left: paper cards ──────────────────────────── */}
           <div className="space-y-2">

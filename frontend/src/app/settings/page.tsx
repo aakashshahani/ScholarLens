@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type UserSettings } from "@/lib/api";
+import { api, errorText, type UserSettings } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader, Card, SectionLabel } from "@/components/ui";
-import { Check, LogOut, ShieldOff, Mail } from "lucide-react";
+import { downloadBlob } from "@/lib/download";
+import { Check, Download, LogOut, ShieldOff, Mail, Trash2 } from "lucide-react";
 
 const inputCls =
   "w-full bg-[var(--surface-1)] border border-[var(--line-2)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[14px] text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none t-all focus:border-[var(--gen-line)]";
@@ -366,6 +367,67 @@ export default function SettingsPage() {
           </button>
         </div>
       </Card>
+
+      {!s.is_demo && <YourData onDeleted={logout} />}
     </div>
+  );
+}
+
+function YourData({ onDeleted }: { onDeleted: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function download() {
+    setBusy(true); setError("");
+    try { downloadBlob(await api.exportAccount(), "scholarlens-export.json"); }
+    catch (e) { setError(errorText(e, "The download failed. Try again.")); }
+    setBusy(false);
+  }
+  async function remove(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    try { await api.deleteAccount(email, password); await onDeleted(); }
+    catch (err) { setError(errorText(err, "Your account was not deleted. Try again.")); setBusy(false); }
+  }
+
+  return (
+    <Card className="mt-4">
+      <SectionLabel>Your data</SectionLabel>
+      <p className="text-[13px] text-[var(--text-2)] leading-[1.6]">
+        The download has your papers&apos; details, analyses, claims, conflicts, verdicts, notes, hypotheses and monitor topics as one JSON
+        file. It leaves out the papers&apos; full text, which you already have, and your API key.
+      </p>
+      <div className="flex items-center gap-2 mt-3 flex-wrap">
+        <button onClick={download} disabled={busy} className={ghostBtn}><Download size={14} /> Download my data</button>
+        {!open && (
+          <button onClick={() => setOpen(true)} className={ghostBtn} style={{ color: "var(--contra)", borderColor: "var(--contra-line)" }}>
+            <Trash2 size={14} /> Delete account
+          </button>
+        )}
+      </div>
+      {open && (
+        <form onSubmit={remove} className="mt-4 pt-4 border-t border-[var(--line)] space-y-3">
+          <p className="text-[13px] text-[var(--text-1)] leading-[1.6]">
+            This deletes your account and everything in it, including reports you have shared. It can&apos;t be undone.
+          </p>
+          <label className="block text-[12px] text-[var(--text-3)]">Your email
+            <input type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} className={`${inputCls} mt-1`} />
+          </label>
+          <label className="block text-[12px] text-[var(--text-3)]">Your password
+            <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${inputCls} mt-1`} />
+          </label>
+          <div className="flex items-center gap-2">
+            <button type="submit" disabled={busy || !email || !password} className={ghostBtn} style={{ color: "var(--contra)", borderColor: "var(--contra-line)" }}>
+              <Trash2 size={14} /> Delete everything
+            </button>
+            <button type="button" onClick={() => { setOpen(false); setError(""); setPassword(""); }} className={ghostBtn}>Keep my account</button>
+          </div>
+        </form>
+      )}
+      {error && <div role="alert" className="text-[12.5px] text-[var(--contra)] mt-3">{error}</div>}
+    </Card>
   );
 }
