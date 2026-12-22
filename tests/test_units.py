@@ -7,6 +7,7 @@ from utils.bm25_index import BM25Index
 from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm_json import parse_llm_json
 from utils.pdf_parser import chunk_text, detect_section, estimate_tokens
+from utils.sentences import first_sentence_of
 
 # Evidence strength
 
@@ -268,3 +269,20 @@ def test_bibtex_survives_blank_author_and_title():
     paper = SimpleNamespace(authors=["  "], year=2024, title="   ", doi=None, arxiv_id=None, abstract="",
                             source="upload", filename="x.pdf", id="p1")
     assert "@" in api._format_bibtex(paper)
+
+
+# Headlines cut from the judge's explanation
+
+@pytest.mark.parametrize("text, first", [
+    # The dashboard used to show "Trucey vs" and "The effect was 0".
+    ("Trucey vs. ACE. Trucey: AI coaching helps psychology not tactics. ACE improves prices.",
+     "Trucey vs. ACE. Trucey: AI coaching helps psychology not tactics"),
+    ("The effect was 0.45 in both trials. The second was larger.", "The effect was 0.45 in both trials"),
+    ("Wei et al. (2022) report a sharp jump at scale. Others do not.",
+     "Wei et al. (2022) report a sharp jump at scale"),
+    ("The first study found no effect at all. J. Smith disagrees.", "The first study found no effect at all"),
+    ("One sentence without an end", "One sentence without an end"),
+    ("", ""),
+])
+def test_the_first_sentence_is_a_whole_sentence(text, first):
+    assert first_sentence_of(text) == first

@@ -77,6 +77,7 @@ from utils.log import configure as configure_logging
 from utils.log import request_id
 from utils.pdf_parser import ExtractedPaper, PDFRejected
 from utils.pdf_sandbox import read_pdf
+from utils.sentences import first_sentence_of
 
 configure_logging()
 log = logging.getLogger(__name__)
@@ -2608,7 +2609,7 @@ def insight_feed(request: Request, req: InsightRequest, user: User = Depends(aut
             ta = title_map.get(rel.paper_a, "Unknown paper")
             tb = title_map.get(rel.paper_b, "Unknown paper")
             explanation = rel.explanation or ""
-            first_sentence = explanation.split(".")[0].strip() if explanation else ""
+            first_sentence = first_sentence_of(explanation)
             first_sentence = _strip_paper_prefix(first_sentence, ta, tb)
 
             if rel.relationship == "contradiction":
