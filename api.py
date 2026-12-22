@@ -58,7 +58,7 @@ from config import UPLOAD_DIR, settings
 from db import Database, Paper
 from db.database import User
 from utils.evidence_strength import evidence_gap, score_claim
-from utils.llm import LLMBudgetExceeded
+from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
 from utils.pdf_parser import PDFRejected, check_pdf_bytes
 
@@ -214,6 +214,10 @@ async def _security_headers(request: Request, call_next):
 @app.exception_handler(LLMBudgetExceeded)
 async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
     # The shared server key has hit today's spending cap. Say so plainly:
+    if isinstance(exc, LLMBudgetUnavailable):
+        return JSONResponse(status_code=503, content={
+            "detail": "The shared AI key is paused because today's budget can't be checked. "
+                      "Add your own Anthropic key in Settings, or try again in a few minutes."})
     # a user with their own key is unaffected and can keep working.
     return JSONResponse(status_code=503, content={
         "detail": "The shared AI budget for today is used up. Add your own Anthropic key "

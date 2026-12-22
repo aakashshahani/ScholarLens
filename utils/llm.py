@@ -4,21 +4,28 @@ Each agent used to call `client.messages.create` itself, so nothing knew what
 a scan or an upload actually cost. Now every call goes through `create()`,
 which:
 
-  * refuses a call on the SERVER key once today's server spend reaches
-    SERVER_DAILY_BUDGET_USD (BYOK calls are the user's own money: logged,
-    never capped);
+  * refuses a call on the SERVER key once today's server spend, plus the most
+    that calls already in flight could cost, reaches SERVER_DAILY_BUDGET_USD
+    (BYOK calls are the user's own money: logged, never capped);
+  * refuses server-key calls when the ledger can't be read, because the cap is
+    the only thing limiting that key;
   * reads `response.usage` and prices it from PRICES_PER_MTOK;
   * appends one row to the `llm_usage` table (purpose, model, key source,
     tokens, dollars, success) and adds it to an in-process tally that the
     eval scripts print.
 
 Logging never breaks a call: if the ledger write fails the response is still
-returned. A response with no usage (the test fakes) is logged at $0.
+returned, and the cost is remembered in this process so it still counts. A
+response with no usage (the test fakes) is logged at $0.
+
+Reservations are per process. With several workers the cap can be passed by at
+most what the other workers have in flight.
 """
 
 import os
 import threading
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 # USD per million tokens: (input, output). Checked against Anthropic's
 # published API prices on 2026-12-17. Matched by prefix, so dated ids such
@@ -41,6 +48,10 @@ _FALLBACK_PRICE = max(PRICES_PER_MTOK.values())
 
 class LLMBudgetExceeded(RuntimeError):
     """Today's server-key spend has reached SERVER_DAILY_BUDGET_USD."""
+
+
+class LLMBudgetUnavailable(LLMBudgetExceeded):
+    """Today's spend can't be read, so the server key is not used."""
 
 
 @dataclass
@@ -126,6 +137,53 @@ def _ledger():
     return _db
 
 
+# Server-key money the ledger doesn't show yet: calls in flight, and finished
+# calls whose ledger write failed.
+_budget_lock = threading.Lock()
+_reserved_usd = 0.0
+_unlogged_day = None
+_unlogged_usd = 0.0
+
+
+def _worst_case_usd(model: str, kwargs: dict) -> float:
+    """An upper estimate for one call: all of max_tokens, and input at 3
+    characters a token (English runs nearer 4)."""
+    chars = sum(len(str(kwargs.get(part, ""))) for part in ("system", "messages", "tools"))
+    return cost_usd(model, Usage(input_tokens=chars // 3, output_tokens=kwargs.get("max_tokens", 0)))
+
+
+def _unlogged_today() -> float:
+    return _unlogged_usd if _unlogged_day == datetime.now(UTC).date() else 0.0
+
+
+def _reserve(model: str, kwargs: dict) -> float:
+    """Hold budget for a server-key call, or raise. Reading the spend and
+    reserving are one step, so parallel calls can't all see the same room."""
+    global _reserved_usd
+    with _budget_lock:
+        try:
+            spent = _ledger().llm_spend_today(key_source="server") + _unlogged_today()
+        except Exception as e:
+            raise LLMBudgetUnavailable(f"can't read today's LLM spend: {e}") from e
+        if spent + _reserved_usd >= daily_budget_usd():
+            raise LLMBudgetExceeded(
+                f"server daily LLM budget reached (${spent:.2f} spent and "
+                f"${_reserved_usd:.2f} in flight, of ${daily_budget_usd():.2f})"
+            )
+        amount = _worst_case_usd(model, kwargs)
+        _reserved_usd += amount
+        return amount
+
+
+def _release(amount: float, unlogged: float) -> None:
+    global _reserved_usd, _unlogged_day, _unlogged_usd
+    with _budget_lock:
+        _reserved_usd -= amount
+        if unlogged:
+            _unlogged_usd = _unlogged_today() + unlogged
+            _unlogged_day = datetime.now(UTC).date()
+
+
 def is_byok(api_key: str | None) -> bool:
     """True only for a user's own key. The API passes the server's key
     explicitly when a user has none, so "a key was passed" is not enough."""
@@ -143,15 +201,7 @@ def create(client, *, purpose: str, api_key: str | None = None, **kwargs):
     """
     byok = is_byok(api_key)
     model = kwargs.get("model", "")
-    if not byok:
-        try:
-            spent = _ledger().llm_spend_today(key_source="server")
-        except Exception:
-            spent = 0.0  # an unreadable ledger must not take the product down
-        if spent >= daily_budget_usd():
-            raise LLMBudgetExceeded(
-                f"server daily LLM budget reached (${spent:.2f} of ${daily_budget_usd():.2f})"
-            )
+    reserved = 0.0 if byok else _reserve(model, kwargs)
 
     ok = False
     usage = Usage()
@@ -163,6 +213,7 @@ def create(client, *, purpose: str, api_key: str | None = None, **kwargs):
     finally:
         cost = cost_usd(model, usage)
         _add_to_tally(usage, cost)
+        unlogged = 0.0
         try:
             _ledger().record_llm_usage(
                 purpose=purpose, model=model, key_source="byok" if byok else "server",
@@ -172,4 +223,7 @@ def create(client, *, purpose: str, api_key: str | None = None, **kwargs):
                 cost_usd=cost, ok=ok,
             )
         except Exception as e:
+            unlogged = 0.0 if byok else cost
             print(f"llm_usage ledger write failed ({purpose}): {e}")
+        if not byok:
+            _release(reserved, unlogged)

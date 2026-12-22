@@ -61,6 +61,7 @@ voyageai.Client = lambda *a, **k: VOYAGE
 from fastapi.testclient import TestClient  # noqa: E402
 
 import api  # noqa: E402
+from utils import llm as metered  # noqa: E402
 
 TABLES = [
     "hypothesis_feedback", "followed_authors", "monitor_results", "paper_tags",
@@ -96,6 +97,7 @@ def column(sql: str, params: tuple = ()) -> list:
 def clean_state():
     _truncate()
     LLM.calls.clear()
+    metered._reserved_usd = metered._unlogged_usd = 0.0
     LLM.stronger_evidence = "neither"
     api.limiter.reset()
     api._demo_available_cache.update(value=False, checked=0.0)
