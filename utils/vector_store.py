@@ -8,6 +8,7 @@ Model: voyage-3.5-lite — 1024 dims, improved retrieval quality over voyage-3-l
 at the same price ($0.02/M tokens). Requires: VOYAGE_API_KEY in environment.
 """
 
+import logging
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,7 +18,9 @@ import psycopg2.extras
 
 from config import settings
 from db.database import pooled_connection
-from utils.llm import require_paid_apis
+from utils.llm import VOYAGE_TIMEOUT_S, require_paid_apis
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -75,7 +78,8 @@ class VectorStore:
         require_paid_apis()
         if self._client is None:
             import voyageai
-            self._client = voyageai.Client(api_key=settings.voyage_api_key)
+            self._client = voyageai.Client(api_key=settings.voyage_api_key, timeout=VOYAGE_TIMEOUT_S,
+                                           max_retries=2)
         return self._client
 
     def _init_table(self):
@@ -113,7 +117,7 @@ class VectorStore:
         except psycopg2.Error as exc:
             # Older pgvector (<0.5.0) lacks HNSW; the failed statement was
             # rolled back and search falls back to the exact sequential scan.
-            print(f"[vector_store] HNSW index unavailable, using exact scan: {exc}")
+            log.warning(f"[vector_store] HNSW index unavailable, using exact scan: {exc}")
 
         global _iterative_scan
         with self._cursor() as cur:
@@ -290,7 +294,7 @@ class VectorStore:
                 if reranked:
                     return reranked[:n_results]
             except Exception as exc:  # noqa: BLE001 — fall back, never fail search
-                print(f"[vector_store] rerank unavailable, using vector order: {exc}")
+                log.warning(f"[vector_store] rerank unavailable, using vector order: {exc}")
 
         return candidates[:n_results]
 

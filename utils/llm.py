@@ -25,10 +25,17 @@ Reservations are per process. With several workers the cap can be passed by at
 most what the other workers have in flight.
 """
 
+import logging
 import os
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
+
+log = logging.getLogger(__name__)
+
+# The SDKs wait 10 minutes by default. The longest call here writes 4,096 tokens.
+CLAUDE_TIMEOUT_S = 120.0
+VOYAGE_TIMEOUT_S = 30.0
 
 # USD per million tokens: (input, output). Checked against Anthropic's
 # published API prices on 2026-12-17. Matched by prefix, so dated ids such
@@ -241,6 +248,6 @@ def create(client, *, purpose: str, api_key: str | None = None, **kwargs):
             )
         except Exception as e:
             unlogged = 0.0 if byok else cost
-            print(f"llm_usage ledger write failed ({purpose}): {e}")
+            log.warning(f"llm_usage ledger write failed ({purpose}): {e}")
         if not byok:
             _release(reserved, unlogged)

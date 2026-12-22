@@ -28,6 +28,7 @@ ask() is single-pass RAG: one embed, one pgvector search, one LLM call.
 """
 
 import concurrent.futures
+import logging
 import re
 from pathlib import Path
 
@@ -38,6 +39,8 @@ from db import AnalysisResult, Chunk, Database, Paper
 from utils import VectorStore, chunk_text, extract_pdf, llm
 from utils.llm_json import parse_llm_json
 from utils.pdf_parser import PDFRejected
+
+log = logging.getLogger(__name__)
 
 # ── Analysis type definitions ────────────────────────────────
 # Each entry defines one targeted analysis call.
@@ -147,7 +150,7 @@ def _sanitize_for_xml(text: str) -> str:
 
 class PDFAnalysisAgent:
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Anthropic(timeout=llm.CLAUDE_TIMEOUT_S)
         self.db = Database()
         self.vector_store = VectorStore()
 
@@ -157,7 +160,7 @@ class PDFAnalysisAgent:
         """Per-request Anthropic client: the caller's BYOK key when provided,
         else the shared server client. Built per call, never stored on self,
         so it is safe under concurrent (threadpool) use."""
-        return Anthropic(api_key=api_key) if api_key else self.client
+        return Anthropic(api_key=api_key, timeout=llm.CLAUDE_TIMEOUT_S) if api_key else self.client
 
     def _extract_metadata(self, first_pages_text: str, api_key: str | None = None, model: str | None = None) -> dict:
         """Use Claude to extract title, authors, year, abstract from paper text."""
@@ -200,7 +203,7 @@ class PDFAnalysisAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"Metadata extraction failed: {e}")
+            log.warning(f"Metadata extraction failed: {e}")
             return {"title": "", "authors": [], "year": None, "abstract": ""}
 
     # ── Core Ingest Pipeline ─────────────────────────────────
@@ -286,7 +289,7 @@ class PDFAnalysisAgent:
                 self.vector_store.delete_paper_chunks(paper.id)
                 self.db.delete_paper(paper.id)
             except Exception as cleanup_err:  # noqa: BLE001
-                print(f"ingest cleanup failed for {paper.id}: {cleanup_err}")
+                log.warning(f"ingest cleanup failed for {paper.id}: {cleanup_err}")
             raise
 
         return paper
@@ -348,7 +351,7 @@ class PDFAnalysisAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"Analysis failed [{analysis_type}] for {paper_id}: {e}")
+            log.warning(f"Analysis failed [{analysis_type}] for {paper_id}: {e}")
             return {"type": analysis_type, "status": "error", "error": str(e)}
 
     def reindex_paper(self, paper_id: str) -> int:
@@ -383,11 +386,11 @@ class PDFAnalysisAgent:
         """
         paper = self.db.get_paper(paper_id)
         if not paper:
-            print(f"analyze_paper: paper {paper_id} not found")
+            log.warning(f"analyze_paper: paper {paper_id} not found")
             return []
 
         if not paper.full_text:
-            print(f"analyze_paper: paper {paper_id} has no stored text")
+            log.warning(f"analyze_paper: paper {paper_id} has no stored text")
             return []
 
         if force:
@@ -395,7 +398,7 @@ class PDFAnalysisAgent:
             try:
                 self.reindex_paper(paper_id)
             except Exception as e:  # noqa: BLE001 — analysis can still proceed
-                print(f"analyze_paper: re-index failed for {paper_id}: {e}")
+                log.warning(f"analyze_paper: re-index failed for {paper_id}: {e}")
 
         # Skip types already stored — makes re-runs idempotent
         existing = {a.analysis_type for a in self.db.get_analyses_for_paper(paper_id)}
@@ -430,7 +433,7 @@ class PDFAnalysisAgent:
                     results.append(future.result())
                 except Exception as e:
                     atype = futures[future]
-                    print(f"analyze_paper thread error [{atype}]: {e}")
+                    log.warning(f"analyze_paper thread error [{atype}]: {e}")
                     results.append({"type": atype, "status": "error", "error": str(e)})
 
         return results
@@ -548,7 +551,7 @@ class PDFAnalysisAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"[ask] answer generation failed: {type(e).__name__}: {e}")
+            log.warning(f"[ask] answer generation failed: {type(e).__name__}: {e}")
             raise RuntimeError("Could not generate an answer right now. Please try again.") from e
         return (answer, sources) if return_sources else answer
 

@@ -31,6 +31,7 @@ Session changes:
 
 import hashlib
 import json
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -41,6 +42,8 @@ from config import settings
 from db import Database, HypothesisRun, StoredClaim, StoredRelationship
 from utils import VectorStore, llm
 from utils.llm_json import parse_llm_json
+
+log = logging.getLogger(__name__)
 
 # ── Novelty thresholds ───────────────────────────────────────
 # Cosine distance in [0, 1] where higher = more different from corpus.
@@ -97,7 +100,7 @@ class Hypothesis:
 
 class HypothesisAgent:
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Anthropic(timeout=llm.CLAUDE_TIMEOUT_S)
         self.db = Database()
         self.vector_store = VectorStore()
 
@@ -247,7 +250,7 @@ class HypothesisAgent:
                 tier = "medium"
             return score, tier
         except Exception as e:
-            print(f"Novelty scoring failed for statement: {e}")
+            log.warning(f"Novelty scoring failed for statement: {e}")
             return 0.0, "unknown"
 
     # ── Paper map helper ─────────────────────────────────────
@@ -271,7 +274,7 @@ class HypothesisAgent:
         """Per-request Anthropic client: the caller's BYOK key when provided,
         else the shared server client. Built per call, never stored on self,
         so it is safe under concurrent (threadpool) use."""
-        return Anthropic(api_key=api_key) if api_key else self.client
+        return Anthropic(api_key=api_key, timeout=llm.CLAUDE_TIMEOUT_S) if api_key else self.client
 
     def generate(
         self,
@@ -322,7 +325,7 @@ class HypothesisAgent:
                 try:
                     return [Hypothesis.from_dict(h) for h in recent.hypotheses]
                 except Exception as e:
-                    print(f"Recent run deserialisation failed: {e}")
+                    log.warning(f"Recent run deserialisation failed: {e}")
 
         # ── Gather grounding inputs ───────────────────────────
         context_text, conflict_ids, grounding, label_to_real, rel_by_id = self._gather_conflict_context(paper_ids)
@@ -398,7 +401,7 @@ class HypothesisAgent:
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
         except Exception as e:
-            print(f"Hypothesis generation failed: {e}")
+            log.warning(f"Hypothesis generation failed: {e}")
             return []
 
         # ── Post-parse: validate, score, assemble ─────────────
@@ -412,7 +415,7 @@ class HypothesisAgent:
             if isinstance(it, dict) and str(it.get("statement") or "").strip()
         ]
         if not items:
-            print("Hypothesis generation returned no usable hypotheses")
+            log.warning("Hypothesis generation returned no usable hypotheses")
             return []
 
         valid_conflict_ids = set(conflict_ids)
@@ -423,7 +426,7 @@ class HypothesisAgent:
         try:
             _titles = self.db.paper_title_map(user_id=user_id) if user_id else self.db.get_paper_titles(paper_ids or [])
         except Exception as e:  # noqa: BLE001
-            print(f"[hypotheses] title lookup failed: {e}")
+            log.warning(f"[hypotheses] title lookup failed: {e}")
             _titles = {}
 
         # Novelty is measured against the user's whole library (not just the
@@ -439,7 +442,7 @@ class HypothesisAgent:
                 embeddings = self.vector_store.embed_texts(statements)
                 novelty_embeddings = embeddings  # type: ignore[assignment]
         except Exception as e:
-            print(f"Batch novelty embedding failed (will fall back per-item): {e}")
+            log.warning(f"Batch novelty embedding failed (will fall back per-item): {e}")
 
         hypotheses = []
         for idx, item in enumerate(items):
@@ -535,6 +538,6 @@ class HypothesisAgent:
                 )
                 self.db.save_hypothesis_run(run)
             except Exception as e:
-                print(f"Hypothesis run save failed (non-fatal): {e}")
+                log.warning(f"Hypothesis run save failed (non-fatal): {e}")
 
         return hypotheses
