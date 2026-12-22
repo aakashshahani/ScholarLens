@@ -40,9 +40,10 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -61,6 +62,7 @@ from agents.monitoring_agent import email_problem
 from agents.paper_import import ImportResult
 from config import UPLOAD_DIR, settings
 from db import Database, Paper
+from db.clean_text import Body
 from db.database import User
 from db.job_store import DifferentRequestRunning, JobStore
 from routes import library as library_routes
@@ -188,6 +190,11 @@ class _BodySizeLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        # No id or search contains a NUL character, and the database refuses one.
+        if "\x00" in scope.get("path", "") or b"%00" in scope.get("query_string", b""):
+            await JSONResponse(status_code=400, content={"detail": "Invalid character in the address."})(
+                scope, receive, send)
+            return
         limit = _body_limit(scope.get("path", ""))
         refusal = JSONResponse(status_code=413, content={
             "detail": f"Request body too large (limit {limit // (1024 * 1024)} MB)."})
@@ -282,6 +289,23 @@ async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=503, content={
         "detail": "The shared AI budget for today is used up. Add your own Anthropic key "
                   "in Settings to keep going, or try again tomorrow."})
+
+
+@app.exception_handler(psycopg2.OperationalError)
+@app.exception_handler(psycopg2.InterfaceError)
+@app.exception_handler(psycopg2.pool.PoolError)
+async def _database_away(request: Request, exc: psycopg2.Error):
+    log.error("database not answering: %s", exc)
+    return JSONResponse(status_code=503, headers={"Retry-After": "30"}, content={
+        "detail": "The database isn't answering right now. Try again in a minute."})
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(request: Request, exc: RequestValidationError):
+    """What was wrong and where. FastAPI's own answer repeats the input: that sends a mistyped
+    password back, and crashes on a number JSON can't hold (NaN)."""
+    return JSONResponse(status_code=422, content={"detail": [
+        {"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]})
 
 
 # ── Admin gate ───────────────────────────────────────────────
@@ -405,30 +429,30 @@ def _invalidate_library_caches():
 
 # ── Request/Response Models ──────────────────────────────────
 
-class SearchRequest(BaseModel):
+class SearchRequest(Body):
     query: str = Field(..., min_length=1, max_length=settings.max_query_len)
     n_results: int = Field(10, ge=1, le=50)
     paper_id: str | None = None
 
 
-class _ChatMessage(BaseModel):
+class _ChatMessage(Body):
     role: str = Field(..., pattern="^(user|assistant)$")
     content: str = Field(..., min_length=1, max_length=settings.max_query_len)
 
 
-class AskRequest(BaseModel):
+class AskRequest(Body):
     question: str = Field(..., min_length=1, max_length=settings.max_query_len)
     paper_id: str | None = None
     history: list[_ChatMessage] | None = Field(None, max_length=20)
 
 
-class ContradictionRequest(BaseModel):
+class ContradictionRequest(Body):
     paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     similarity_threshold: float = Field(0.5, ge=0.0, le=1.0)
     max_pairs: int = Field(50, ge=1, le=120)
 
 
-class HypothesisRequest(BaseModel):
+class HypothesisRequest(Body):
     research_question: str | None = Field(None, max_length=settings.max_query_len)
     paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     num_hypotheses: int = Field(5, ge=1, le=10)
@@ -440,7 +464,7 @@ class HypothesisRequest(BaseModel):
     refresh: bool = False
 
 
-class ImportSearchRequest(BaseModel):
+class ImportSearchRequest(Body):
     query: str = Field(..., min_length=1, max_length=500)
     sources: list[str] = ["arxiv", "semantic_scholar"]
     max_per_source: int = Field(5, ge=1, le=20)
@@ -452,7 +476,7 @@ _AuthorName = Annotated[str, Field(min_length=1, max_length=300)]
 _ALLOWED_SOURCES = {"semantic_scholar", "openalex", "arxiv"}
 
 
-class ImportAddRequest(BaseModel):
+class ImportAddRequest(Body):
     title: str = Field(..., min_length=1, max_length=1000)
     authors: list[_AuthorName] = Field(..., max_length=50)
     abstract: str = Field(..., max_length=10_000)
@@ -482,11 +506,11 @@ class ImportAddRequest(BaseModel):
         return v
 
 
-class ImportLookupRequest(BaseModel):
+class ImportLookupRequest(Body):
     identifier: str = Field(..., min_length=1, max_length=500)
 
 
-class _MonitorTopicInput(BaseModel):
+class _MonitorTopicInput(Body):
     name: str = Field(..., min_length=1, max_length=120)
     keywords: list[_Keyword] = Field(..., min_length=1, max_length=10)
     sources: list[str] = Field(default=["semantic_scholar", "openalex", "arxiv"], max_length=3)
@@ -500,14 +524,14 @@ class _MonitorTopicInput(BaseModel):
         return v
 
 
-class MonitorRequest(BaseModel):
+class MonitorRequest(Body):
     topics: list[_MonitorTopicInput] = Field(..., min_length=1, max_length=10)
     email: str | None = Field(None, max_length=320)
     relevance_threshold: float = Field(0.5, ge=0.0, le=1.0)
     max_per_source: int = Field(5, ge=1, le=20)
 
 
-class MonitorTopicRequest(BaseModel):
+class MonitorTopicRequest(Body):
     name: str = Field(..., min_length=1, max_length=120)
     keywords: list[_Keyword] = Field(..., min_length=1, max_length=10)
     sources: list[str] = Field(
@@ -565,17 +589,17 @@ def _record_analysis_failure(paper_id: str, message: str) -> None:
 
 # ── Auth & Settings (BYOK) ───────────────────────────────────
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(Body):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=200)
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(Body):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=200)
 
 
-class SettingsUpdateRequest(BaseModel):
+class SettingsUpdateRequest(Body):
     # All optional — only provided fields change. For api_key and digest_email,
     # an empty string "" means "clear it"; omitting the field means "leave it".
     model: str | None = Field(None, max_length=80)
@@ -596,7 +620,7 @@ class SettingsUpdateRequest(BaseModel):
         return v
 
 
-class TestKeyRequest(BaseModel):
+class TestKeyRequest(Body):
     # If omitted, the stored key is tested instead.
     api_key: str | None = Field(None, max_length=200)
 
@@ -947,7 +971,7 @@ def fix_abstracts():
 # ── Papers ───────────────────────────────────────────────────
 
 @app.get("/api/papers")
-def list_papers(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+def list_papers(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=1_000_000),
                 tag: str | None = Query(None),
                 user: User = Depends(authlib.get_current_user)):
     papers = db.list_papers(limit=limit, offset=offset, user_id=user.id, tag=tag)
@@ -2027,7 +2051,7 @@ def create_monitor_topic(
     }
 
 
-class TopicUpdateRequest(BaseModel):
+class TopicUpdateRequest(Body):
     cadence: str | None = Field(None, pattern="^(daily|weekly|paused)$")
     is_active: bool | None = None
 
@@ -2058,7 +2082,7 @@ def delete_monitor_topic(
 
 # ── Followed authors + citation/author alerts ─────────────────────────────────
 
-class FollowAuthorRequest(BaseModel):
+class FollowAuthorRequest(Body):
     name: str = Field(..., min_length=1, max_length=120)
 
 
@@ -2178,7 +2202,7 @@ def monitor_email(user: User = Depends(authlib.get_current_user)):
 
 # ── Knowledge Graph ──────────────────────────────────────────
 
-class GraphRequest(BaseModel):
+class GraphRequest(Body):
     paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     similarity_threshold: float = Field(0.40, ge=0.0, le=1.0)
     max_pairs: int = Field(120, ge=1, le=500)
@@ -2394,7 +2418,7 @@ def build_graph(request: Request, req: GraphRequest, user: User = Depends(authli
 
 # ── Clusters ──────────────────────────────────────────────────────────────────
 
-class ClusterRequest(BaseModel):
+class ClusterRequest(Body):
     paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
 
 
@@ -2469,7 +2493,7 @@ def detect_clusters(request: Request, req: ClusterRequest,
 
 # ── Insight Feed ─────────────────────────────────────────────
 
-class InsightRequest(BaseModel):
+class InsightRequest(Body):
     paper_ids: list[str] | None = Field(None, max_length=MAX_SCOPE_IDS)
     limit: int = Field(30, ge=1, le=200)
 
@@ -2705,7 +2729,7 @@ async def upload_papers_batch(
 
 # ── Tags ──────────────────────────────────────────────────────────────────────
 
-class TagRequest(BaseModel):
+class TagRequest(Body):
     tag: str = Field(..., min_length=1, max_length=50)
 
 
@@ -2890,7 +2914,7 @@ def export_paper_citation(
 
 # ── Contradiction feedback ────────────────────────────────────────────────────
 
-class FeedbackRequest(BaseModel):
+class FeedbackRequest(Body):
     verdict: str = Field(..., pattern="^(agree|disagree|flag)$")
 
 
@@ -2908,7 +2932,7 @@ def contradiction_feedback(
 
 # ── Hypothesis feedback ───────────────────────────────────────────────────────
 
-class HypFeedbackRequest(BaseModel):
+class HypFeedbackRequest(Body):
     # None clears the vote (toggle off); otherwise up/down.
     verdict: str | None = Field(None, pattern="^(up|down)$")
 

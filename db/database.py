@@ -24,6 +24,7 @@ from psycopg2.extras import RealDictCursor
 
 from config import settings
 from db import job_store, library_store
+from db.clean_text import storable
 
 
 def _token_digest(token: str) -> str:
@@ -142,9 +143,7 @@ def pooled_connection():
 def _clean(val):
     """Strip NUL bytes from strings — Postgres rejects them in string literals.
     PDFs often contain embedded NUL bytes from binary data or encoding artifacts."""
-    if isinstance(val, str):
-        return val.replace("\x00", "")
-    return val
+    return storable(val)
 
 
 @dataclass

@@ -8,10 +8,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 import auth as authlib
 from config import settings
+from db.clean_text import Body
 from db.database import User
 from db.library_store import LibraryStore
 from utils import agreement
@@ -21,22 +22,22 @@ MAX_REPORTS = 20
 MAX_REPORT_PAIRS = 500
 
 
-class BlindAnswer(BaseModel):
+class BlindAnswer(Body):
     label: Label
 
 
-class Review(BaseModel):
+class Review(Body):
     label: Label | None = None  # none clears the review
     note: str | None = Field(None, max_length=2000)
 
 
-class ReportRequest(BaseModel):
+class ReportRequest(Body):
     title: str = Field(..., min_length=1, max_length=200)
     only_reviewed: bool = False
     include_notes: bool = False
 
 
-class DeleteAccount(BaseModel):
+class DeleteAccount(Body):
     email: str = Field(..., max_length=320)
     password: str | None = Field(None, max_length=1024)
 

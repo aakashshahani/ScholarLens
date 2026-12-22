@@ -14,11 +14,18 @@ object (which callers would read as "no list", losing every claim).
 
 import json
 
+from db.clean_text import storable
+
 _DECODER = json.JSONDecoder()
 
 
 def parse_llm_json(text: str):
-    """Parse the JSON value in a model response. Raises ValueError if none."""
+    """Parse the JSON value in a model response, with text that can be stored. Raises
+    ValueError if there is none."""
+    return storable(_parse(text))
+
+
+def _parse(text: str):
     raw = (text or "").strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
