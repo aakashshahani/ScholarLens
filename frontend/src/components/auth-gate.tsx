@@ -4,7 +4,7 @@ import { DemoButton } from "@/components/demo";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
-import { ArrowRight, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { LogoBadge } from "@/components/logo";
 
 /* Faint, slow claim-field behind the card — a quiet echo of the landing hero
@@ -80,9 +80,9 @@ function GateBackdrop() {
   return <canvas ref={ref} className="absolute inset-0 w-full h-full block opacity-60" />;
 }
 
-export function AuthGate({ onBack }: { onBack?: () => void }) {
+export function AuthGate({ onBack, initialMode = "login" }: { onBack?: () => void; initialMode?: "login" | "register" }) {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -106,7 +106,7 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
           ? err.status === 401
             ? "Incorrect email or password."
             : err.message
-          : "Something went wrong. Is the backend running on :8000?";
+          : "ScholarLens can't be reached right now. Check your connection and try again in a minute.";
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -148,16 +148,17 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
         style={{ boxShadow: "0 30px 80px -40px rgba(0,0,0,0.8)" }}
       >
         <h1 className="font-display text-[22px] leading-tight text-[var(--text-1)]">
-          {isRegister ? "Create your library" : "Welcome back"}
+          {isRegister ? "Create an account" : "Sign in"}
         </h1>
         <p className="text-[13.5px] text-[var(--text-2)] mt-1.5 mb-6">
           {isRegister
-            ? "An account keeps your papers, claims, and analyses private to you."
-            : "Sign in to reach your research library."}
+            ? "Your papers, claims and analyses are private to your account."
+            : "Open your research library."}
         </p>
 
-        <label className="block text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wide mb-1.5">Email</label>
+        <label htmlFor="gate-email" className="block text-[12.5px] font-medium text-[var(--text-2)] mb-1.5">Email</label>
         <input
+          id="gate-email"
           type="email"
           autoComplete="email"
           value={email}
@@ -166,18 +167,19 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
           className="w-full bg-[var(--surface-1)] border border-[var(--line-2)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[14px] text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none t-all focus:border-[var(--gen-line)] mb-4"
         />
 
-        <label className="block text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wide mb-1.5">Password</label>
+        <label htmlFor="gate-password" className="block text-[12.5px] font-medium text-[var(--text-2)] mb-1.5">Password</label>
         <input
+          id="gate-password"
           type="password"
           autoComplete={isRegister ? "new-password" : "current-password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder={isRegister ? "At least 8 characters" : "••••••••"}
+          placeholder={isRegister ? "At least 8 characters" : undefined}
           className="w-full bg-[var(--surface-1)] border border-[var(--line-2)] rounded-[var(--r-md)] px-3.5 py-2.5 text-[14px] text-[var(--text-1)] placeholder:text-[var(--text-4)] outline-none t-all focus:border-[var(--gen-line)]"
         />
 
         {error && (
-          <div className="mt-4 px-3 py-2.5 rounded-[var(--r-md)] text-[12.5px]" style={{ background: "var(--contra-dim)", color: "var(--contra)" }}>
+          <div role="alert" className="mt-4 px-3 py-2.5 rounded-[var(--r-md)] text-[12.5px]" style={{ background: "var(--contra-dim)", color: "var(--contra)" }}>
             {error}
           </div>
         )}
@@ -185,14 +187,13 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-5 mt-6 rounded-[var(--r-md)] bg-[var(--gen)] text-white text-[13.5px] font-medium t-all hover:opacity-90 hover:glow-gen active:translate-y-px disabled:opacity-40 disabled:pointer-events-none"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-5 mt-6 rounded-[var(--r-md)] bg-[var(--gen-solid)] text-white text-[13.5px] font-medium t-all hover:opacity-90 hover:glow-gen active:translate-y-px disabled:opacity-40 disabled:pointer-events-none"
         >
           {submitting ? (
             <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
           ) : (
             <>
               {isRegister ? "Create account" : "Sign in"}
-              <ArrowRight size={15} strokeWidth={2.2} />
             </>
           )}
         </button>
@@ -203,7 +204,7 @@ export function AuthGate({ onBack }: { onBack?: () => void }) {
         className="relative z-10 mt-5 text-[13px] text-[var(--text-3)] hover:text-[var(--text-1)] t-all fade-up"
       >
         {isRegister ? "Already have an account? " : "New here? "}
-        <span className="text-[var(--gen)]">{isRegister ? "Sign in" : "Create one"}</span>
+        <span className="text-[var(--gen-text)]">{isRegister ? "Sign in" : "Create an account"}</span>
       </button>
       <div className="relative z-10 mt-3 fade-up">
         <DemoButton

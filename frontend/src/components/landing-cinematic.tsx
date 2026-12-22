@@ -29,9 +29,11 @@ interface Props {
   onReady?: () => void;
   /** aria-live region the loop writes the active chapter label into. */
   announceRef: RefObject<HTMLElement | null>;
+  /** The page's first screen, drawn in front of the canvas and faded out by the scroll. */
+  heroRef: RefObject<HTMLElement | null>;
 }
 
-export default function LandingCinematic({ onOpenChamber, onReady, announceRef }: Props) {
+export default function LandingCinematic({ onOpenChamber, onReady, announceRef, heroRef }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Latest-callback refs, updated after render (not during it) so the long-
@@ -47,6 +49,7 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
   useEffect(() => {
     const root = rootRef.current;
     const canvas = canvasRef.current;
+    const hero = heroRef.current;
     if (!root || !canvas) return;
 
     let raf = 0;
@@ -162,10 +165,10 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
       const tipMeta = root.querySelector('[data-tip="meta"]') as HTMLElement;
       let hovered: number | null = null;
       const showTip = (f: typeof F[number]) => {
-        tipKind.textContent = f.kind;
+        tipKind.textContent = f.kind[0] + f.kind.slice(1).toLowerCase();
         tipKind.style.color = f.kind === "CONTRADICTION" ? "rgba(255,150,150,0.9)" : f.kind === "HYPOTHESIS" ? "rgba(110,222,205,0.9)" : "rgba(200,216,242,0.85)";
         tipText.textContent = f.text;
-        tipMeta.innerHTML = f.meta.map((m) => `<span style="font-family:${MONO};font-size:9px;color:rgba(200,216,242,0.78);border:1px solid rgba(160,180,215,0.22);border-radius:5px;padding:3px 6px;">${m}</span>`).join("") + (f.chamber ? `<span style="font-family:${MONO};font-size:9px;color:#ff9a9a;border:1px solid rgba(255,120,120,0.35);border-radius:5px;padding:3px 6px;">CLICK TO INVESTIGATE →</span>` : "");
+        tipMeta.innerHTML = f.meta.map((m) => `<span style="font-family:${MONO};font-size:11.5px;color:rgba(200,216,242,0.78);border:1px solid rgba(160,180,215,0.22);border-radius:5px;padding:3px 6px;">${m}</span>`).join("") + (f.chamber ? `<span style="font-family:${MONO};font-size:11.5px;color:#ff9a9a;border:1px solid rgba(255,120,120,0.35);border-radius:5px;padding:3px 6px;">CLICK TO INVESTIGATE →</span>` : "");
       };
       const markers = F.map((f, i) => {
         // Mouse-only enhancement: not keyboard-focusable (the whole cinematic is
@@ -202,14 +205,13 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
       const q = (s: string) => root.querySelector(s) as HTMLElement;
       const qa = (s: string) => Array.from(root.querySelectorAll(s)) as HTMLElement[];
       const annos = qa('[data-phase="anno"]');
-      const hint = q('[data-phase="hint"]'), exploreHint = q('[data-explore="hint"]');
+      const exploreHint = q('[data-explore="hint"]');
       const anno2 = q('[data-phase="anno2"]'), product = q('[data-phase="product"]');
       const deco = q('[data-deco="wrap"]'), decoPaper = q('[data-deco="paper"]');
       const decoClaims = qa('[data-deco="claim"]'), decoLines = qa('[data-deco="lines"] line') as unknown as HTMLElement[], decoCap = q('[data-deco="cap"]');
-      const statsPanel = q('[data-stats="panel"]'), statClaims = q('[data-stat="claims"]'), statPapers = q('[data-stat="papers"]'), statContra = q('[data-stat="contra"]');
+      const statsPanel = q('[data-stats="panel"]');
       const hyp = q('[data-hyp="wrap"]');
-      const railFill = q('[data-rail="fill"]'), railPct = q('[data-rail="pct"]'), railScene = q('[data-rail="scene"]');
-      const coords = q('[data-readout="coords"]');
+      const railFill = q('[data-rail="fill"]');
 
       // ── input + clock ──
       let progress = 0, target = 0, time = 0, lastT = 0, frame = 0;
@@ -259,7 +261,7 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
           pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = zz;
           let a = smooth(birth[i], birth[i] + 0.12, appear); if (contra[i]) a *= 0.7 + tension * 0.6; alpha[i] = Math.min(1, a) * 0.95;
         }
-        alpha[0] = (1 - smooth(0.06, 0.18, p)) * 0.95;
+        alpha[0] = smooth(0.03, 0.055, p) * (1 - smooth(0.06, 0.12, p)) * 0.95;   // not behind the first screen's words
         alpha[1] = smooth(0.7, 0.78, p) * (0.75 + 0.25 * Math.sin(t * 3));
         posAttr.needsUpdate = true; alphaAttr.needsUpdate = true;
 
@@ -300,24 +302,21 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
         tip.style.opacity = tipShown ? "1" : "0";
 
         // overlays
-        hint.style.opacity = String(win(p, 0, 0.012, 0.045));
+        // The page's own first screen sits in front; fade it out as the story starts.
+        if (hero) { const heroO = 1 - smooth(0.012, 0.05, p); hero.style.opacity = String(heroO); hero.style.visibility = heroO < 0.02 ? "hidden" : "visible"; }
         const wrapO = win(p, 0.04, 0.11, 0.2); deco.style.opacity = String(wrapO);
         const paperO = 1 - smooth(0.1, 0.15, p); decoPaper.style.opacity = String(0.4 + 0.6 * paperO);
         const claimO = smooth(0.1, 0.155, p); decoClaims.forEach((c) => { c.style.opacity = String(claimO); c.style.transform = `translate(-50%,-50%) translateY(${(1 - claimO) * 10}px)`; });
         decoLines.forEach((l) => (l.style.opacity = String(claimO))); decoCap.style.opacity = String(claimO);
         annos.forEach((el) => { const o = win(p, +el.dataset.start!, +el.dataset.peak!, +el.dataset.end!); el.style.opacity = String(o); el.style.transform = `translate(-50%,-50%) translateY(${(1 - o) * 16}px)`; });
-        const statsO = win(p, 0.55, 0.64, 0.72); statsPanel.style.opacity = String(statsO); const cu = smooth(0.55, 0.66, p); statClaims.textContent = String(Math.round(512 * cu)); statPapers.textContent = String(Math.round(147 * cu)); statContra.textContent = String(Math.round(37 * cu));
+        const statsO = win(p, 0.55, 0.64, 0.72); statsPanel.style.opacity = String(statsO);
         const hypO = win(p, 0.71, 0.79, 0.85); hyp.style.opacity = String(hypO); hyp.style.transform = `translate(-50%,-50%) translateY(${(1 - hypO) * 16}px)`;
         exploreHint.style.opacity = String(smooth(0.46, 0.55, p) * (1 - smooth(0.86, 0.93, p)));
         anno2.style.opacity = String(win(p, 0.84, 0.9, 0.97));
         const prodO = win(p, 0.86, 0.95, 1.5); product.style.opacity = String(prodO); product.style.pointerEvents = prodO > 0.6 ? "auto" : "none"; product.style.transform = `scale(${0.965 + 0.035 * Math.min(1, prodO)})`;
         railFill.style.height = (p * 100).toFixed(1) + "%";
-        railPct.textContent = String(Math.round(p * 100)).padStart(2, "0");
         const sc = p < 0.05 ? 1 : p < 0.2 ? 2 : p < 0.36 ? 3 : p < 0.54 ? 4 : p < 0.7 ? 5 : p < 0.85 ? 6 : 7;
-        railScene.textContent = String(sc).padStart(2, "0");
         if (sc !== lastScene) { lastScene = sc; if (announceRef.current) announceRef.current.textContent = CHAPTERS[sc - 1].eyebrow; }
-        const scaleName = CHAPTERS[sc - 1].scene; const links = Math.round(E * edgeBase); const claims = Math.round((N - 2) * Math.min(1, appear));
-        coords.textContent = `SCALE ${scaleName} · CLAIMS ${claims} · LINKS ${links}`;
 
         rdr.render(scene, camera);
         // Cross-fade the cinematic in over the static hero once the first frame is drawn
@@ -331,9 +330,10 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
       disposed = true;
       cancelAnimationFrame(raf);
       cleanups.forEach((c) => c());
+      if (hero) { hero.style.opacity = ""; hero.style.visibility = ""; }
       if (renderer) renderer.dispose();
     };
-  }, [announceRef]);
+  }, [announceRef, heroRef]);
 
   // Decorative enhancement chrome — hidden from the a11y tree (the static narrative
   // beneath this layer is the canonical, accessible content).
@@ -342,32 +342,14 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
       <canvas ref={canvasRef} className="fixed inset-0 w-screen h-screen block" style={{ zIndex: 0 }} />
       <div className="fixed inset-0 pointer-events-none" style={{ zIndex: 1, background: "radial-gradient(120% 90% at 50% 50%, rgba(4,5,10,0) 36%, rgba(4,5,10,0.6) 100%)" }} />
 
-      {/* brand + readout */}
-      <div className="fixed left-[30px] top-[78px] z-[6] pointer-events-none flex items-center gap-[9px]" style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: "rgba(170,190,220,0.6)" }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#9fb4d8", boxShadow: "0 0 8px #9fb4d8", animation: "kf-pulse 2.4s ease-in-out infinite" }} />
-        KNOWLEDGE FIELD <span style={{ color: "rgba(140,160,195,0.4)" }}>/ LIVE</span>
-      </div>
-      <div data-readout="coords" className="fixed left-[30px] bottom-[24px] z-[6] pointer-events-none" style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 1, color: "rgba(150,170,205,0.55)" }}>SCALE — · CLAIMS — · LINKS —</div>
-
-      {/* progress rail */}
-      <div className="fixed right-[26px] top-1/2 -translate-y-1/2 z-[6] flex flex-col items-center gap-[10px] pointer-events-none">
-        <div data-rail="scene" style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 2, color: "rgba(160,180,210,0.55)" }}>01</div>
-        <div style={{ position: "relative", width: 2, height: 190, background: "rgba(140,160,200,0.16)", borderRadius: 2, overflow: "hidden" }}>
-          <div data-rail="fill" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "0%", background: "linear-gradient(180deg,#9fb4d8,#caa45a)", borderRadius: 2 }} />
-        </div>
-        <div data-rail="pct" style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 1, color: "rgba(160,180,210,0.5)" }}>00</div>
-      </div>
-
-      {/* scroll hint */}
-      <div data-phase="hint" className="fixed left-1/2 bottom-[42px] -translate-x-1/2 z-[5] pointer-events-none text-center" style={{ opacity: 0 }}>
-        <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 4, color: "rgba(180,200,230,0.7)" }}>SCROLL TO ENTER THE FIELD</div>
-        <div style={{ margin: "10px auto 0", width: 1, height: 34, background: "linear-gradient(180deg,rgba(180,200,230,0.7),rgba(180,200,230,0))" }} />
+      {/* scroll progress */}
+      <div className="fixed right-[26px] top-1/2 -translate-y-1/2 z-[6] pointer-events-none" style={{ width: 2, height: 190, background: "rgba(140,160,200,0.2)", borderRadius: 2, overflow: "hidden" }}>
+        <div data-rail="fill" style={{ width: "100%", height: "0%", background: "#9fb4d8" }} />
       </div>
 
       {/* explore hint */}
-      <div data-explore="hint" className="fixed left-1/2 bottom-[42px] -translate-x-1/2 z-[6] pointer-events-none flex items-center gap-[10px]" style={{ opacity: 0, fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: "rgba(180,200,230,0.7)" }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#35d0c0", boxShadow: "0 0 8px #35d0c0" }} />
-        EXPLORE · HOVER CLAIMS · <span style={{ color: "#ff8a8a" }}>CLICK CONTRADICTIONS</span>
+      <div data-explore="hint" className="fixed left-1/2 bottom-[34px] -translate-x-1/2 z-[6] pointer-events-none text-[14px] text-[var(--text-2)]" style={{ opacity: 0 }}>
+        Point at a ring to read its claim. Click a <span style={{ color: "#ff8a8a" }}>red ring</span> to see why two papers disagree.
       </div>
 
       {/* decomposition: paper → 3 claims */}
@@ -378,48 +360,46 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
           <line x1="380" y1="118" x2="610" y2="330" stroke="rgba(200,164,90,0.55)" strokeWidth="1" strokeDasharray="3 4" />
         </svg>
         <div data-deco="paper" style={{ position: "absolute", left: 380, top: 118, transform: "translate(-50%,-50%)", width: 230, padding: "13px 15px", border: "1px solid rgba(180,196,216,0.4)", borderRadius: 9, background: "linear-gradient(180deg,rgba(16,22,40,0.85),rgba(9,12,24,0.9))", boxShadow: "0 14px 40px rgba(0,0,0,0.5)" }}>
-          <div style={{ fontFamily: MONO, fontSize: 8.5, letterSpacing: 2, color: "rgba(180,196,216,0.75)" }}>PAPER · TMLR 2022</div>
+          <div style={{ fontSize: 12, color: "rgba(200,212,230,0.9)" }}>Paper, TMLR 2022</div>
           <div style={{ marginTop: 6, fontSize: 13, fontWeight: 500, lineHeight: 1.3, color: "#eef2fa" }}>Emergent Abilities of Large Language Models</div>
         </div>
         {[
-          { l: 150, t: 330, b: "rgba(220,228,245,0.4)", bg: "linear-gradient(180deg,rgba(16,20,30,0.9),rgba(9,12,20,0.92))", tag: "CLAIM · SCALE", tc: "rgba(220,228,245,0.85)", text: "Some abilities are absent in small models.", col: "#eef2fa" },
-          { l: 380, t: 392, b: "rgba(200,164,90,0.45)", bg: "linear-gradient(180deg,rgba(28,23,12,0.9),rgba(16,13,8,0.92))", tag: "CLAIM · SCALE", tc: "rgba(220,180,110,0.95)", text: "They appear abruptly with model scale.", col: "#f4eede" },
-          { l: 610, t: 330, b: "rgba(53,208,192,0.45)", bg: "linear-gradient(180deg,rgba(12,26,28,0.9),rgba(8,16,18,0.92))", tag: "CLAIM · EVALUATION", tc: "rgba(53,208,192,0.95)", text: "Emergence is hard to predict in advance.", col: "#e6f2f0" },
+          { l: 150, t: 330, b: "rgba(220,228,245,0.4)", bg: "linear-gradient(180deg,rgba(16,20,30,0.9),rgba(9,12,20,0.92))", tag: "Claim about scale", tc: "rgba(220,228,245,0.85)", text: "Some abilities are absent in small models.", col: "#eef2fa" },
+          { l: 380, t: 392, b: "rgba(200,164,90,0.45)", bg: "linear-gradient(180deg,rgba(28,23,12,0.9),rgba(16,13,8,0.92))", tag: "Claim about scale", tc: "rgba(220,180,110,0.95)", text: "They appear abruptly with model scale.", col: "#f4eede" },
+          { l: 610, t: 330, b: "rgba(53,208,192,0.45)", bg: "linear-gradient(180deg,rgba(12,26,28,0.9),rgba(8,16,18,0.92))", tag: "Claim about evaluation", tc: "rgba(53,208,192,0.95)", text: "Emergence is hard to predict in advance.", col: "#e6f2f0" },
         ].map((c, i) => (
           <div key={i} data-deco="claim" style={{ position: "absolute", left: c.l, top: c.t, transform: "translate(-50%,-50%)", width: 215, padding: "11px 13px", border: `1px solid ${c.b}`, borderRadius: 8, background: c.bg, boxShadow: "0 10px 30px rgba(0,0,0,0.45)", opacity: 0 }}>
-            <div style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 2, color: c.tc }}>{c.tag}</div>
-            <div style={{ marginTop: 5, fontSize: 12, lineHeight: 1.35, color: c.col }}>{c.text}</div>
+            <div style={{ fontSize: 12, color: c.tc }}>{c.tag}</div>
+            <div style={{ marginTop: 4, fontSize: 13.5, lineHeight: 1.35, color: c.col }}>{c.text}</div>
           </div>
         ))}
-        <div data-deco="cap" style={{ position: "absolute", left: 380, top: 455, transform: "translateX(-50%)", whiteSpace: "nowrap", fontFamily: MONO, fontSize: 10, letterSpacing: 4, color: "rgba(180,200,230,0.6)", opacity: 0 }}>PAPERS BECOME CLAIMS</div>
+        <div data-deco="cap" style={{ position: "absolute", left: 380, top: 455, transform: "translateX(-50%)", whiteSpace: "nowrap", fontSize: 17, color: "#eef2fa", opacity: 0 }}>One paper becomes a list of claims</div>
       </div>
 
       {/* editorial annotations */}
       {[
-        { s: 0.2, pk: 0.27, e: 0.34, label: "03 / RELATIONSHIPS", line: "Claims agree more than papers do.", color: "rgba(200,164,90,0.9)" },
-        { s: 0.37, pk: 0.44, e: 0.51, label: "04 / CONTRADICTIONS", line: "And then they collide.", color: "rgba(255,120,120,0.92)" },
-        { s: 0.55, pk: 0.62, e: 0.69, label: "05 / KNOWLEDGE GRAPH", line: "One field, one view.", color: "rgba(159,180,216,0.9)" },
+        { s: 0.2, pk: 0.27, e: 0.34, line: "Claims that support each other are linked" },
+        { s: 0.37, pk: 0.44, e: 0.51, line: "Claims that contradict each other are flagged" },
+        { s: 0.55, pk: 0.62, e: 0.69, line: "Every claim and link on one map" },
       ].map((a, i) => (
         <div key={i} data-phase="anno" data-start={a.s} data-peak={a.pk} data-end={a.e} className="fixed left-1/2 top-1/2 z-[5] pointer-events-none text-center" style={{ transform: "translate(-50%,-50%)", opacity: 0, width: "min(86vw,760px)", padding: "48px 40px", background: "radial-gradient(ellipse 76% 64% at 50% 50%, rgba(4,5,10,0.78) 0%, rgba(4,5,10,0.45) 48%, rgba(4,5,10,0) 80%)" }}>
-          <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 5, marginBottom: 18, color: a.color }}>{a.label}</div>
           <div className="text-balance" style={{ fontWeight: 300, fontSize: "clamp(28px,4.6vw,58px)", lineHeight: 1.08, letterSpacing: "-0.015em", color: "#eef2fa" }}>{a.line}</div>
         </div>
       ))}
 
-      {/* stats panel */}
-      <div data-stats="panel" className="fixed left-1/2 z-[5] pointer-events-none flex items-end gap-[34px]" style={{ bottom: "15vh", transform: "translateX(-50%)", opacity: 0 }}>
-        <div><div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 3, color: "rgba(150,170,205,0.6)" }}>CLAIMS</div><div data-stat="claims" style={{ marginTop: 3, fontSize: 28, fontWeight: 300, color: "#eaf0fb", fontVariantNumeric: "tabular-nums" }}>0</div></div>
-        <div><div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 3, color: "rgba(150,170,205,0.6)" }}>PAPERS</div><div data-stat="papers" style={{ marginTop: 3, fontSize: 28, fontWeight: 300, color: "#eaf0fb", fontVariantNumeric: "tabular-nums" }}>0</div></div>
-        <div><div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 3, color: "rgba(255,120,120,0.7)" }}>CONTRADICTIONS</div><div data-stat="contra" style={{ marginTop: 3, fontSize: 28, fontWeight: 300, color: "#ff8a8a", fontVariantNumeric: "tabular-nums" }}>0</div></div>
+      {/* what the line colours mean */}
+      <div data-stats="panel" className="fixed left-1/2 z-[5] pointer-events-none flex gap-7 text-[14px] text-[var(--text-1)]" style={{ bottom: "15vh", transform: "translateX(-50%)", opacity: 0 }}>
+        {[["#caa45a", "Claims that agree"], ["#ff5b5b", "Claims that contradict"], ["#35d0c0", "An open question"]].map(([c, t]) => (
+          <span key={t} className="flex items-center gap-2 whitespace-nowrap"><span style={{ width: 18, height: 3, borderRadius: 2, background: c }} />{t}</span>
+        ))}
       </div>
 
       {/* hypothesis callout */}
       <div data-hyp="wrap" className="fixed left-1/2 top-1/2 z-[5] pointer-events-none" style={{ transform: "translate(-50%,-50%)", opacity: 0, padding: "44px 40px", background: "radial-gradient(ellipse 72% 70% at 50% 42%, rgba(4,5,10,0.76) 0%, rgba(4,5,10,0) 78%)" }}>
         <div style={{ position: "relative", width: "min(86vw,640px)", textAlign: "center" }}>
-          <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 5, color: "rgba(53,208,192,0.95)", marginBottom: 16 }}>06 / HYPOTHESES</div>
-          <div style={{ fontWeight: 300, fontSize: "clamp(28px,4.6vw,58px)", lineHeight: 1.08, letterSpacing: "-0.015em", color: "#eef2fa" }}>The gap is the interesting part.</div>
+          <div style={{ fontWeight: 300, fontSize: "clamp(28px,4.6vw,58px)", lineHeight: 1.08, letterSpacing: "-0.015em", color: "#eef2fa" }}>A conflict becomes a testable question</div>
           <div style={{ margin: "26px auto 0", width: "min(82vw,460px)", padding: "14px 16px", border: "1px solid rgba(53,208,192,0.5)", borderRadius: 10, background: "linear-gradient(180deg,rgba(10,30,30,0.78),rgba(6,18,18,0.85))", boxShadow: "0 0 40px rgba(53,208,192,0.18), 0 14px 40px rgba(0,0,0,0.5)", textAlign: "left" }}>
-            <div style={{ fontFamily: MONO, fontSize: 8.5, letterSpacing: 2, color: "rgba(53,208,192,0.95)" }}>GENERATED HYPOTHESIS</div>
+            <div style={{ fontSize: 12.5, color: "rgba(53,208,192,0.95)" }}>Suggested hypothesis</div>
             <div style={{ marginTop: 6, fontSize: 13.5, lineHeight: 1.4, color: "#def4f0" }}>Which capabilities, if any, show true discontinuities under continuous, well-calibrated metrics?</div>
           </div>
         </div>
@@ -428,47 +408,38 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
       {/* feature markers + tooltip */}
       <div data-markers="layer" className="fixed inset-0 z-[7]" style={{ pointerEvents: "none" }} />
       <div data-tip="box" className="fixed left-0 top-0 z-[9] pointer-events-none" style={{ opacity: 0, transform: "translate(-9999px,-9999px)", width: 240, padding: "12px 13px", border: "1px solid rgba(140,165,210,0.3)", borderRadius: 10, background: "linear-gradient(180deg,rgba(12,16,28,0.94),rgba(8,11,20,0.96))", backdropFilter: "blur(8px)", boxShadow: "0 16px 44px rgba(0,0,0,0.55)" }}>
-        <div data-tip="kind" style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 2, color: "rgba(180,200,235,0.8)" }}>CLAIM</div>
+        <div data-tip="kind" style={{ fontSize: 12, color: "rgba(180,200,235,0.9)" }}>Claim</div>
         <div data-tip="text" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.4, color: "#eef2fa" }} />
         <div data-tip="meta" style={{ marginTop: 9, display: "flex", flexWrap: "wrap", gap: 5 }} />
       </div>
 
       {/* chapter 7 intro line */}
       <div data-phase="anno2" className="fixed left-1/2 z-[8] pointer-events-none text-center" style={{ top: "11vh", transform: "translate(-50%,0)", opacity: 0, width: "min(90vw,820px)" }}>
-        <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 5, color: "rgba(159,180,216,0.8)", marginBottom: 12 }}>07 / THE WORKSPACE</div>
-        <div style={{ fontWeight: 300, fontSize: "clamp(20px,2.8vw,34px)", lineHeight: 1.2, color: "#eef2fa" }}>Run all of this on your own library.<br />From a folder of PDFs to a map of your field.</div>
+        <div style={{ fontWeight: 300, fontSize: "clamp(20px,2.8vw,34px)", lineHeight: 1.2, color: "#eef2fa" }}>Run it on your own papers</div>
       </div>
 
       {/* product / control center */}
       <div data-phase="product" className="fixed inset-0 z-[8] flex items-center justify-center" style={{ opacity: 0, pointerEvents: "none", padding: "4vh 3vw" }}>
         <div style={{ width: "min(96vw,1180px)", height: "min(88vh,720px)", border: "1px solid rgba(159,180,216,0.22)", borderRadius: 14, overflow: "hidden", background: "linear-gradient(180deg,rgba(9,12,22,0.86),rgba(6,8,16,0.92))", backdropFilter: "blur(14px)", boxShadow: "0 40px 120px rgba(0,0,0,0.65)", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 18px", borderBottom: "1px solid rgba(159,180,216,0.16)" }}>
-            <div style={{ display: "flex", gap: 7 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#ff5f57" }} /><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#febc2e" }} /><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#28c840" }} /></div>
-            <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: "rgba(160,185,225,0.7)" }}>SCHOLARLENS · CONTROL CENTER</div>
-            <div style={{ marginLeft: "auto", fontFamily: MONO, fontSize: 10, color: "rgba(120,200,140,0.85)" }}>● LIVE</div>
+            <div style={{ fontSize: 13.5, color: "#dce8fb" }}>ScholarLens, drawn with the example from this page</div>
           </div>
           <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
             <div style={{ width: 212, borderRight: "1px solid rgba(159,180,216,0.14)", padding: "16px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
               {[
-                { ic: "◇", t: "Knowledge Graph", active: true },
-                { ic: "▤", t: "Library" }, { ic: "◈", t: "Paper Details" }, { ic: "⌕", t: "Semantic Search" }, { ic: "◆", t: "Claim Explorer" },
-                { ic: "⚡", t: "Contradictions", badge: "37", bc: "#ff9a9a", bbg: "rgba(255,90,90,0.18)", tcol: "rgba(255,150,150,0.85)" },
-                { ic: "✦", t: "Hypothesis Gen", badge: "12", bc: "#7fe6d8", bbg: "rgba(53,208,192,0.16)", tcol: "rgba(110,222,205,0.9)" },
-                { ic: "◉", t: "Research Monitor" },
+                { t: "Dashboard" }, { t: "Library" }, { t: "Contradictions" }, { t: "Graph", active: true }, { t: "Hypotheses" }, { t: "Search" }, { t: "Monitor" },
               ].map((r, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 8, fontSize: 13, fontWeight: r.active ? 500 : 400, background: r.active ? "rgba(159,180,216,0.14)" : "transparent", color: r.active ? "#dce8fb" : r.tcol || "rgba(190,205,230,0.7)" }}>
-                  <span style={{ opacity: 0.7 }}>{r.ic}</span> {r.t}
-                  {r.badge && <span style={{ marginLeft: "auto", fontFamily: MONO, fontSize: 9, background: r.bbg, color: r.bc, padding: "2px 6px", borderRadius: 6 }}>{r.badge}</span>}
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 8, fontSize: 13, fontWeight: r.active ? 500 : 400, background: r.active ? "rgba(159,180,216,0.14)" : "transparent", color: r.active ? "#dce8fb" : "rgba(190,205,230,0.8)" }}>
+                  {r.t}
                 </div>
               ))}
               <div style={{ marginTop: "auto", padding: 11, border: "1px solid rgba(159,180,216,0.25)", borderRadius: 9, background: "rgba(159,180,216,0.06)" }}>
-                <div style={{ fontFamily: MONO, fontSize: 8.5, letterSpacing: 2, color: "rgba(170,190,225,0.7)" }}>LIBRARY</div>
-                <div style={{ marginTop: 3, fontSize: 13, color: "#e7eefb" }}>Your papers</div>
+                <div style={{ fontSize: 13, color: "#e7eefb" }}>Add papers</div>
               </div>
             </div>
             <div style={{ flex: 1, display: "flex", minWidth: 0 }}>
               <div style={{ flex: 1.5, position: "relative", minWidth: 0, borderRight: "1px solid rgba(159,180,216,0.14)", overflow: "hidden" }}>
-                <div style={{ position: "absolute", left: 16, top: 14, zIndex: 2, fontFamily: MONO, fontSize: 9, letterSpacing: 3, color: "rgba(150,170,205,0.6)" }}>KNOWLEDGE GRAPH · 512 CLAIMS</div>
+                <div style={{ position: "absolute", left: 16, top: 14, zIndex: 2, fontSize: 13, color: "rgba(200,212,235,0.9)" }}>Claims and links</div>
                 <svg viewBox="0 0 520 420" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
                   <g stroke="rgba(200,164,90,0.34)" strokeWidth="1">
                     <line x1="160" y1="150" x2="250" y2="210" /><line x1="250" y1="210" x2="350" y2="160" /><line x1="250" y1="210" x2="230" y2="320" /><line x1="350" y1="160" x2="400" y2="250" /><line x1="230" y1="320" x2="330" y2="330" /><line x1="160" y1="150" x2="120" y2="250" /><line x1="120" y1="250" x2="230" y2="320" />
@@ -481,19 +452,19 @@ export default function LandingCinematic({ onOpenChamber, onReady, announceRef }
                 </svg>
               </div>
               <div style={{ flex: 1, minWidth: 0, padding: 16, display: "flex", flexDirection: "column", gap: 11, overflow: "hidden" }}>
-                <div style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 3, color: "rgba(255,140,140,0.8)" }}>CONTRADICTION EXPLORER</div>
+                <div style={{ fontSize: 13, color: "rgba(200,212,235,0.9)" }}>Linked pairs</div>
                 <div style={{ padding: "11px 12px", border: "1px solid rgba(255,90,90,0.28)", borderRadius: 9, background: "rgba(255,70,70,0.05)" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}><span style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 1, color: "#ff9a9a", border: "1px solid rgba(255,90,90,0.4)", borderRadius: 5, padding: "2px 6px" }}>CONTRADICTS</span><span style={{ fontFamily: MONO, fontSize: 9, color: "rgba(170,190,220,0.5)" }}>open</span></div>
-                  <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.4, color: "#e9eefa" }}>&ldquo;Abilities emerge abruptly at scale.&rdquo;</div>
-                  <div style={{ marginTop: 5, fontSize: 12, lineHeight: 1.4, color: "rgba(220,200,205,0.7)" }}>vs &ldquo;emergence is a metric artifact.&rdquo;</div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}><span style={{ fontSize: 12, color: "#ff9a9a", border: "1px solid rgba(255,90,90,0.4)", borderRadius: 5, padding: "2px 6px" }}>Contradicts</span></div>
+                  <div style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.4, color: "#e9eefa" }}>&ldquo;Abilities emerge abruptly at scale.&rdquo;</div>
+                  <div style={{ marginTop: 5, fontSize: 13.5, lineHeight: 1.4, color: "rgba(220,200,205,0.7)" }}>vs &ldquo;emergence is a metric artifact.&rdquo;</div>
                 </div>
                 <div style={{ padding: "11px 12px", border: "1px solid rgba(200,164,90,0.3)", borderRadius: 9, background: "rgba(200,164,90,0.04)" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}><span style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 1, color: "#e6c690", border: "1px solid rgba(200,164,90,0.4)", borderRadius: 5, padding: "2px 6px" }}>SUPPORTS</span><span style={{ fontFamily: MONO, fontSize: 9, color: "rgba(170,190,220,0.5)" }}>multiple papers</span></div>
-                  <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.4, color: "#e9eefa" }}>Scaling laws stay smooth and predictable.</div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}><span style={{ fontSize: 12, color: "#e6c690", border: "1px solid rgba(200,164,90,0.4)", borderRadius: 5, padding: "2px 6px" }}>Supports</span></div>
+                  <div style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.4, color: "#e9eefa" }}>Scaling laws stay smooth and predictable.</div>
                 </div>
                 <div style={{ marginTop: "auto", padding: 12, border: "1px solid rgba(124,111,255,0.4)", borderRadius: 10, background: "rgba(124,111,255,0.08)" }}>
-                  <div style={{ fontFamily: MONO, fontSize: 8.5, letterSpacing: 2, color: "rgba(168,158,255,0.95)" }}>✦ SUGGESTED HYPOTHESIS</div>
-                  <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.4, color: "#e4e0ff" }}>Test for true discontinuities under continuous metrics.</div>
+                  <div style={{ fontSize: 12.5, color: "rgba(188,180,255,0.98)" }}>Suggested hypothesis</div>
+                  <div style={{ marginTop: 6, fontSize: 13.5, lineHeight: 1.4, color: "#e4e0ff" }}>Test for true discontinuities under continuous metrics.</div>
                 </div>
               </div>
             </div>

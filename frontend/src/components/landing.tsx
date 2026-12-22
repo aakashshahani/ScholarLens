@@ -25,7 +25,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LogoBadge } from "@/components/logo";
 import { CHAPTERS, CHAMBER, type Chapter } from "@/components/landing-data";
 import LandingCinematic from "@/components/landing-cinematic";
-import { ArrowRight, X, ChevronDown } from "lucide-react";
+import { X, ChevronDown } from "lucide-react";
 
 const ACCENT: Record<Chapter["accent"], string> = {
   neutral: "var(--text-2)",
@@ -43,22 +43,22 @@ function ChamberBody() {
     <>
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="rounded-[var(--r-lg)] border border-[var(--line-2)] bg-[rgba(220,228,245,0.03)] p-4">
-          <div className="mono text-[9px] tracking-[0.18em] text-[var(--text-2)]">CLAIM A</div>
+          <div className="text-[12.5px] font-medium text-[var(--text-2)]">Claim A</div>
           <div className="mt-2 text-[15px] font-medium leading-snug text-[var(--text-1)]">{CHAMBER.a.text}</div>
-          <div className="mt-2.5 text-[11.5px] leading-relaxed text-[var(--text-3)]">{CHAMBER.a.paper}</div>
+          <div className="mt-2.5 text-[12.5px] leading-relaxed text-[var(--text-3)]">{CHAMBER.a.paper}</div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {CHAMBER.a.tags.map((t) => (
-              <span key={t} className="mono text-[9px] text-[var(--text-2)] border border-[var(--line-2)] rounded-[5px] px-1.5 py-0.5">{t}</span>
+              <span key={t} className="text-[11.5px] text-[var(--text-2)] border border-[var(--line-2)] rounded-[5px] px-1.5 py-0.5">{t}</span>
             ))}
           </div>
         </div>
         <div className="rounded-[var(--r-lg)] border border-[var(--contra-line)] bg-[var(--contra-dim)] p-4">
-          <div className="mono text-[9px] tracking-[0.18em] text-[var(--contra)]">CLAIM B</div>
+          <div className="text-[12.5px] font-medium text-[var(--contra)]">Claim B</div>
           <div className="mt-2 text-[15px] font-medium leading-snug text-[var(--text-1)]">{CHAMBER.b.text}</div>
-          <div className="mt-2.5 text-[11.5px] leading-relaxed text-[var(--text-3)]">{CHAMBER.b.paper}</div>
+          <div className="mt-2.5 text-[12.5px] leading-relaxed text-[var(--text-3)]">{CHAMBER.b.paper}</div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {CHAMBER.b.tags.map((t) => (
-              <span key={t} className="mono text-[9px] text-[#ffbcbc] border border-[var(--contra-line)] rounded-[5px] px-1.5 py-0.5">{t}</span>
+              <span key={t} className="text-[11.5px] text-[#ffbcbc] border border-[var(--contra-line)] rounded-[5px] px-1.5 py-0.5">{t}</span>
             ))}
           </div>
         </div>
@@ -66,7 +66,7 @@ function ChamberBody() {
 
       <div className="mt-4 grid sm:grid-cols-2 gap-4">
         <div>
-          <div className="mono text-[9px] tracking-[0.18em] text-[#35d0c0]">SHARED CONCEPTS</div>
+          <div className="text-[12.5px] font-medium text-[#35d0c0]">What both are about</div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {CHAMBER.shared.map((s) => (
               <span key={s} className="text-[11.5px] text-[var(--text-2)] border border-[rgba(53,208,192,0.22)] rounded-full px-2.5 py-1">{s}</span>
@@ -74,23 +74,23 @@ function ChamberBody() {
           </div>
         </div>
         <div>
-          <div className="mono text-[9px] tracking-[0.18em] text-[var(--support)]">METHODOLOGICAL DIFFERENCE</div>
+          <div className="text-[12.5px] font-medium text-[var(--support)]">How the methods differ</div>
           <div className="mt-2 text-[12px] leading-relaxed text-[var(--text-2)]">{CHAMBER.methodological}</div>
         </div>
       </div>
 
       <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--line-2)] bg-[rgba(159,180,216,0.04)] p-4">
-        <div className="mono text-[9px] tracking-[0.18em] text-[var(--text-2)]">POSSIBLE EXPLANATIONS</div>
+        <div className="text-[12.5px] font-medium text-[var(--text-2)]">Possible explanations</div>
         <div className="mt-2 text-[12.5px] leading-relaxed text-[var(--text-2)]">{CHAMBER.explanations}</div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-stretch gap-3.5">
         <div className="flex-1 min-w-[240px] rounded-[var(--r-lg)] border border-[var(--gen-line)] bg-[var(--gen-dim)] p-4">
-          <div className="mono text-[9px] tracking-[0.18em] text-[var(--gen)]">RESEARCH GAP → HYPOTHESIS</div>
+          <div className="text-[12.5px] font-medium text-[var(--gen-text)]">The question this leaves open</div>
           <div className="mt-2 text-[13px] leading-relaxed text-[var(--text-1)]">{CHAMBER.gap}</div>
         </div>
         <div className="flex items-center">
-          <div className="mono text-[10px] leading-relaxed text-[var(--text-muted)] max-w-[210px]">{CHAMBER.footer}</div>
+          <div className="text-[12.5px] leading-relaxed text-[var(--text-muted)] max-w-[210px]">{CHAMBER.footer}</div>
         </div>
       </div>
     </>
@@ -140,8 +140,7 @@ function ChamberModal({ open, onClose }: { open: boolean; onClose: () => void })
         style={{ background: "linear-gradient(180deg,rgba(12,14,22,0.97),rgba(8,9,16,0.99))", boxShadow: "0 50px 130px rgba(0,0,0,0.7)" }}
       >
         <div className="flex items-center gap-3 px-5 py-4 border-b border-[var(--contra-line)]">
-          <span className="w-2 h-2 rounded-full bg-[var(--contra)]" style={{ boxShadow: "0 0 10px var(--contra)" }} />
-          <div id="chamber-title" className="mono text-[10px] tracking-[0.22em] text-[#ff9696]">EVIDENCE CHAMBER · WHY FINDINGS DISAGREE</div>
+          <h2 id="chamber-title" className="font-display text-[17px]">Why these two findings disagree</h2>
           <button ref={closeRef} onClick={onClose} aria-label="Close" className="ml-auto w-[30px] h-[30px] flex items-center justify-center rounded-[var(--r-sm)] border border-[var(--line-3)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] t-all">
             <X size={15} />
           </button>
@@ -216,12 +215,14 @@ function ChapterGlyph({ n, accent, className = "" }: { n: string; accent: string
 }
 
 /* ════════════════════════════════════ Page ════════════════════════════════════ */
-export default function Landing({ onSignIn }: { onSignIn: () => void }) {
-  const go = onSignIn;
+export default function Landing({ onSignIn, onRegister }: { onSignIn: () => void; onRegister: () => void }) {
   const [enhance, setEnhance] = useState(false);
   const [cinematicReady, setCinematicReady] = useState(false);
   const [chamberOpen, setChamberOpen] = useState(false);
   const announceRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const covered = enhance && cinematicReady;   // the animation is in front of the written page
+  const showPage = useCallback(() => { setEnhance(false); setCinematicReady(false); }, []);
   const closeChamber = useCallback(() => setChamberOpen(false), []);
   const openChamber = useCallback(() => setChamberOpen(true), []);
 
@@ -269,7 +270,7 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
       <div ref={announceRef} aria-live="polite" className="sr-only" />
 
       {/* the cinematic enhancement — covers the static narrative when capable */}
-      {enhance && <LandingCinematic onOpenChamber={openChamber} onReady={() => setCinematicReady(true)} announceRef={announceRef} />}
+      {enhance && <LandingCinematic onOpenChamber={openChamber} onReady={() => setCinematicReady(true)} announceRef={announceRef} heroRef={heroRef} />}
 
       {/* ── persistent header (always visible, in both modes, SSR'd) ── */}
       <header className="fixed top-0 left-0 right-0 z-30 h-[60px] flex items-center justify-between px-5 sm:px-7 backdrop-blur-[10px]" style={{ background: "linear-gradient(180deg, rgba(11,13,18,0.85), transparent)" }}>
@@ -282,72 +283,87 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
             label="Try the demo"
             className="hidden sm:inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] disabled:opacity-60"
           />
-          <button onClick={go} className="hidden sm:block text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)]">
+          {covered && (
+            <button onClick={() => { showPage(); window.scrollTo({ top: 0 }); }} className="hidden md:block text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)]">
+              Skip the animation
+            </button>
+          )}
+          <button onClick={onSignIn} className="text-[13.5px] text-[var(--text-2)] px-3.5 py-2 rounded-[var(--r-md)] t-all hover:text-[var(--text-1)] hover:bg-[var(--surface-2)]">
             Sign in
           </button>
-          <button onClick={go} className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-white bg-[#6a5cea] px-4 py-2 rounded-[var(--r-md)] t-all hover:opacity-90 hover:glow-gen">
-            Enter ScholarLens <ArrowRight size={14} />
+          <button onClick={onRegister} className="max-sm:hidden text-[13.5px] font-medium text-white bg-[var(--gen-solid)] px-4 py-2 rounded-[var(--r-md)] t-all hover:opacity-90">
+            Create an account
           </button>
         </div>
       </header>
 
       {/* ── static narrative (canonical content; scroll driver when enhanced) ──
-          Kept fully accessible in BOTH modes: the cinematic above is aria-hidden
-          decoration, so screen-reader / keyboard users navigate this real content
-          even when it's visually covered by the canvas. Cross-fades out as the
-          cinematic fades in, so the hand-off reads as one motion, not two pages. */}
-      <main className="relative z-0" style={{ opacity: cinematicReady ? 0 : 1, transition: "opacity 0.8s ease" }}>
+          The first screen stays in front of the canvas, so the page always says what
+          the product is; the canvas fades it out as you scroll. The rest is covered by
+          the canvas but still there for screen readers, and tabbing into it with a
+          keyboard drops the animation, so focus is never on something you can't see. */}
+      <main className={covered ? "" : "relative z-0"}>
         {/* hero */}
-        <section className="relative min-h-screen flex flex-col items-center justify-center text-center px-6 overflow-hidden">
-          <FieldGlyph className="absolute inset-0 w-full h-full opacity-[0.5] pointer-events-none" />
-          <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(120% 90% at 50% 45%, transparent 30%, var(--canvas) 100%)" }} />
-          <div className="relative z-[1] max-w-[920px]">
-            <div className="inline-flex items-center gap-2 text-[12px] text-[var(--text-2)] bg-[var(--surface-2)] border border-[var(--line-2)] pl-[11px] pr-[13px] py-1.5 rounded-full mb-7 fade-up">
-              <span className="w-[6px] h-[6px] rounded-full bg-[var(--gen)]" style={{ boxShadow: "0 0 8px var(--gen-glow)" }} />
-              A new way of reading the literature
-            </div>
-            <h1 className="font-display text-[clamp(40px,6.6vw,82px)] leading-[1.02] tracking-[-0.025em]">
-              Your field disagrees with itself.
-              <br />
-              <span className="italic text-[var(--gen)]">See exactly where.</span>
+        <section ref={heroRef} className={`${covered ? "fixed inset-0 z-20" : "relative"} min-h-svh flex flex-col items-center justify-center text-center px-6 pt-[76px] pb-6 overflow-hidden`}>
+          {!covered && <FieldGlyph className="absolute inset-0 w-full h-full opacity-[0.28] pointer-events-none" />}
+          {!covered && <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(120% 90% at 50% 45%, transparent 30%, var(--canvas) 100%)" }} />}
+          <div className="relative z-[1] max-w-[860px]">
+            <h1 className="font-display text-balance text-[clamp(36px,5.6vw,70px)] leading-[1.05] tracking-[-0.025em]">
+              See where research papers disagree, and why
             </h1>
-            <p className="text-[clamp(15px,1.9vw,18.5px)] leading-[1.55] text-[var(--text-2)] max-w-[620px] mx-auto mt-7">
-              ScholarLens reads your papers down to individual claims and maps how they support,
-              contradict, and qualify each other — the structure of the debate, traced to the sentence.
+            <p className="text-[clamp(15px,1.9vw,18.5px)] leading-[1.55] text-[var(--text-2)] max-w-[620px] mx-auto mt-6">
+              Add the papers you are reading. ScholarLens pulls out each claim with the sentence it
+              came from, then shows which claims support each other and which contradict.
             </p>
             <div className="flex flex-col items-center mt-9">
               <div className="flex gap-3 justify-center items-center flex-wrap">
-                <button onClick={go} className="inline-flex items-center gap-2 text-[14.5px] font-medium text-white bg-[#6a5cea] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90 hover:glow-gen">
-                  Enter ScholarLens <ArrowRight size={15} />
+                <button onClick={onRegister} className="text-[14.5px] font-medium text-white bg-[var(--gen-solid)] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90">
+                  Create an account
                 </button>
                 <DemoButton className="inline-flex items-center gap-2 text-[14.5px] text-[var(--text-1)] border border-[var(--line-3)] bg-[var(--surface-2)] px-5 py-3 rounded-[var(--r-md)] t-all hover:border-[rgba(255,255,255,0.22)] hover:bg-[var(--surface-3)] disabled:opacity-60" />
                 <a href="#chapters" className="inline-flex items-center gap-2 text-[14.5px] text-[var(--text-1)] border border-[var(--line-3)] bg-[var(--surface-2)] px-5 py-3 rounded-[var(--r-md)] t-all hover:border-[rgba(255,255,255,0.22)] hover:bg-[var(--surface-3)]">
-                  See how it reads
+                  See how it works
                 </a>
               </div>
-              <p className="text-[12.5px] text-[var(--text-muted)] mt-4">Free to start · no credit card needed</p>
+              <p className="text-[12.5px] text-[var(--text-muted)] mt-4">Free to start, no card needed</p>
             </div>
+            <figure className="mt-12 [@media(max-height:760px)]:hidden">
+              <div className="grid sm:grid-cols-[1fr_auto_1fr] items-center text-left">
+                <blockquote className="border border-[var(--line-3)] rounded-[var(--r-lg)] bg-[var(--surface-1)] p-4">
+                  <p className="text-[14.5px] leading-snug">Emergent abilities appear abruptly at a critical scale.</p>
+                  <footer className="text-[12.5px] text-[var(--text-3)] mt-2">Wei et al., 2022</footer>
+                </blockquote>
+                <div className="flex sm:flex-row flex-col items-center text-[13px] text-[var(--contra)]">
+                  <span aria-hidden className="bg-[var(--contra)] w-px h-3 sm:w-5 sm:h-px" />
+                  <span className="border border-[var(--contra-line)] rounded-full px-2.5 py-0.5">contradicts</span>
+                  <span aria-hidden className="bg-[var(--contra)] w-px h-3 sm:w-5 sm:h-px" />
+                </div>
+                <blockquote className="border border-[var(--line-3)] rounded-[var(--r-lg)] bg-[var(--surface-1)] p-4">
+                  <p className="text-[14.5px] leading-snug">Those abilities are a mirage: an artifact of the metric.</p>
+                  <footer className="text-[12.5px] text-[var(--text-3)] mt-2">Schaeffer et al., 2023</footer>
+                </blockquote>
+              </div>
+            </figure>
             {enhance && (
-              <div className="mono text-[10px] tracking-[0.3em] text-[var(--text-muted)] mt-12 inline-flex items-center gap-2">
-                <ChevronDown size={13} className="animate-bounce" /> SCROLL TO ENTER THE FIELD
+              <div className="text-[13px] text-[var(--text-2)] mt-10 inline-flex items-center gap-2">
+                <ChevronDown size={15} aria-hidden /> Scroll to see one paper become claims
               </div>
             )}
           </div>
         </section>
 
-        {/* the seven chapters */}
+        <div onFocusCapture={covered ? showPage : undefined} style={{ opacity: covered ? 0 : 1, transition: "opacity 0.8s ease" }}>
+        {/* the seven steps */}
         <div id="chapters" className="border-t border-[var(--line)]" style={{ background: "var(--surface-1)" }}>
           <div className="max-w-[1000px] mx-auto px-6 py-[90px]">
             <div className="lz-reveal mb-14 max-w-[640px]">
-              <div className="mono text-[11px] uppercase tracking-[0.14em] text-[var(--gen)] mb-3.5">How it reads a literature</div>
-              <h2 className="font-display text-[clamp(28px,3.6vw,46px)] leading-[1.08]">From one paper to your whole field — in seven steps.</h2>
+              <h2 className="font-display text-[clamp(28px,3.6vw,46px)] leading-[1.08]">How it works</h2>
             </div>
             <ol className="relative border-l border-[var(--line-2)] ml-3">
               {CHAPTERS.map((c) => (
                 <li key={c.n} className="lz-reveal relative pl-8 pb-12 last:pb-0 md:pr-24">
                   <span className="absolute -left-[7px] top-1 w-3.5 h-3.5 rounded-full border-2" style={{ borderColor: ACCENT[c.accent], background: "var(--surface-1)" }} />
                   <ChapterGlyph n={c.n} accent={ACCENT[c.accent]} className="hidden md:block absolute right-0 top-0 w-[68px] h-[68px] opacity-90" />
-                  <div className="mono text-[10px] tracking-[0.16em] mb-2" style={{ color: ACCENT[c.accent] }}>{c.eyebrow}</div>
                   <h3 className="font-display text-[clamp(19px,2.3vw,26px)] leading-[1.15] text-[var(--text-1)] mb-2.5">{c.title}</h3>
                   <p className="text-[14.5px] leading-[1.65] text-[var(--text-2)] max-w-[620px]">{c.body}</p>
                 </li>
@@ -359,71 +375,40 @@ export default function Landing({ onSignIn }: { onSignIn: () => void }) {
         {/* the evidence chamber (content always present, no-JS safe) */}
         <section className="max-w-[1000px] mx-auto px-6 py-[90px]">
           <div className="lz-reveal mb-8 max-w-[680px]">
-            <div className="mono text-[11px] uppercase tracking-[0.14em] text-[var(--contra)] mb-3.5">Inside a contradiction</div>
-            <h2 className="font-display text-[clamp(28px,3.6vw,46px)] leading-[1.08]">The Evidence Chamber: why two findings disagree.</h2>
+            <h2 className="font-display text-[clamp(28px,3.6vw,46px)] leading-[1.08]">What you see when two papers disagree</h2>
             <p className="text-[16px] leading-[1.6] text-[var(--text-2)] mt-[18px]">
-              When ScholarLens finds a real contradiction it doesn&apos;t pick a winner — it lays out
-              both claims, what they share, how their methods differ, and the research gap the
-              disagreement opens up.
+              This is a real disagreement about large language models. You see both claims, what
+              they share, how the methods differ, and the question that is still open.
             </p>
           </div>
           <div className="lz-reveal rounded-[var(--r-xl)] border border-[var(--line-2)] bg-[var(--surface-2)] p-5 sm:p-7">
-            <div className="mono text-[10px] tracking-[0.22em] text-[#ff9696] mb-5 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[var(--contra)]" style={{ boxShadow: "0 0 10px var(--contra)" }} />
-              EVIDENCE CHAMBER · WHY FINDINGS DISAGREE
-            </div>
             <ChamberBody />
           </div>
         </section>
 
-        {/* what you get — qualitative, no invented numbers */}
-        <div className="border-y border-[var(--line)]" style={{ background: "var(--surface-1)" }}>
-          <section className="lz-reveal max-w-[1000px] mx-auto px-6 py-[64px]">
-            <div className="mono text-[10px] tracking-[0.16em] text-[var(--text-muted)] mb-9 text-center">WHAT YOU GET FROM EVERY LIBRARY</div>
-            <div className="grid sm:grid-cols-3 gap-8">
-              {[
-                { t: "Every claim, extracted", d: "Each finding pulled out as a discrete claim, traced to the exact paper it came from.", c: "var(--text-2)" },
-                { t: "Every conflict, surfaced", d: "Pairs of claims that directly contradict each other, with the reasoning laid out.", c: "var(--contra)" },
-                { t: "Every gap, a hypothesis", d: "The questions your evidence points to but no paper has answered yet.", c: "#35d0c0" },
-              ].map((m) => (
-                <div key={m.t}>
-                  <div className="w-8 h-[2px] rounded-full mb-4" style={{ background: m.c }} />
-                  <div className="font-display text-[19px] text-[var(--text-1)] leading-snug mb-2">{m.t}</div>
-                  <div className="text-[13.5px] text-[var(--text-2)] leading-[1.6]">{m.d}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
         {/* close / CTA */}
         <section id="get-started" className="relative text-center px-6 pt-[120px] pb-[100px] overflow-hidden">
-          <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse 60% 50% at 50% 100%, rgba(124,111,255,0.12) 0%, transparent 70%)" }} />
-          <div className="relative z-[1] inline-block border border-[var(--line-2)] rounded-[var(--r-xl)] px-8 sm:px-10 py-12 max-w-[620px]" style={{ background: "var(--surface-1)", boxShadow: "0 0 80px -20px rgba(124,111,255,0.18)" }}>
-            <h2 className="font-display text-[clamp(26px,3.8vw,48px)] leading-[1.05]">
-              You can&apos;t read all of it.
-              <br />
-              <span className="italic text-[var(--gen)]">You don&apos;t have to.</span>
-            </h2>
+          <div className="max-w-[620px] mx-auto">
+            <h2 className="font-display text-[clamp(26px,3.8vw,44px)] leading-[1.08]">Try it on your own papers</h2>
             <p className="text-[15.5px] text-[var(--text-2)] mt-4 leading-[1.6]">
-              Point ScholarLens at your library and watch the claims, contradictions, and gaps surface — in minutes.
+              Two papers on the same topic are enough for a first scan.
             </p>
             <div className="mt-7 flex flex-col items-center gap-3">
-              <button onClick={go} className="inline-flex items-center gap-2 text-[14.5px] font-medium text-white bg-[#6a5cea] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90 hover:glow-gen">
-                Enter ScholarLens <ArrowRight size={15} />
+              <button onClick={onRegister} className="text-[14.5px] font-medium text-white bg-[var(--gen-solid)] px-[22px] py-3 rounded-[var(--r-md)] t-all hover:opacity-90">
+                Create an account
               </button>
               <DemoButton
                 label="Or look around a demo library first"
                 className="inline-flex items-center gap-2 text-[13.5px] text-[var(--text-2)] hover:text-[var(--text-1)] t-all disabled:opacity-60"
               />
-              <span className="text-[12.5px] text-[var(--text-muted)]">Free to start · no credit card needed</span>
             </div>
           </div>
         </section>
 
         <footer className="border-t border-[var(--line)] py-7 text-center text-[12.5px] text-[var(--text-muted)]">
-          ScholarLens · Built by Aakash Shahani
+          ScholarLens, built by Aakash Shahani
         </footer>
+        </div>
       </main>
 
       {/* Evidence Chamber modal — opened by the cinematic's contradiction markers */}
