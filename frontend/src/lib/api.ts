@@ -217,6 +217,7 @@ export interface HealthStatus {
   papers: number;
   embeddings: number;
   library_fingerprint: string;
+  ai_paused?: boolean;  // the server is not buying AI calls right now
 }
 
 export interface PaperStatus {
