@@ -59,6 +59,7 @@ from config import UPLOAD_DIR, settings
 from db import Database, Paper
 from db.database import User
 from db.job_store import DifferentRequestRunning, JobStore
+from routes import library as library_routes
 from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, paid_apis_on, require_paid_apis
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
@@ -1447,6 +1448,8 @@ def list_contradictions(user: User = Depends(authlib.get_current_user)):
             "evidence_gap": evidence_gap(es_a, es_b),
             "similarity": round(r.similarity or 0.0, 3),
             "user_feedback": r.user_feedback,
+            "user_label": r.user_label,
+            "user_note": r.user_note,
             "claim_a": {
                 "paper_id": a.paper_id,
                 "paper_title": claim_paper_title.get(a.id, "Unknown paper"),
@@ -2659,16 +2662,23 @@ def remove_tag(paper_id: str, tag: str,
 from fastapi.responses import PlainTextResponse
 
 
+def _bib(text: str) -> str:
+    """Plain text for a BibTeX field: LaTeX's special characters escaped, and braces dropped,
+    since one without its partner breaks every entry after it."""
+    text = " ".join(text.replace("\\", " ").replace("{", "").replace("}", "").split())
+    return re.sub(r"([&%$#_])", r"\\\1", text)
+
+
 def _format_bibtex(paper) -> str:
     # split() of a blank author or title is [], so fall back instead of indexing it.
     surname = (paper.authors[0].split() or ["Unknown"])[-1] if paper.authors else "Unknown"
     key = re.sub(r"[^a-zA-Z0-9]", "", surname)
     key += str(paper.year or "")
     key += re.sub(r"[^a-zA-Z0-9]", "", ((paper.title or "").split() or [""])[0])
-    authors_str = " and ".join(paper.authors) if paper.authors else "Unknown"
+    authors_str = " and ".join(_bib(a) for a in paper.authors) if paper.authors else "Unknown"
     lines = [
         f"@article{{{key},",
-        f'  title = {{{paper.title or ""}}},' ,
+        f'  title = {{{_bib(paper.title or "")}}},',
         f'  author = {{{authors_str}}},',
     ]
     if paper.year:
@@ -2679,7 +2689,7 @@ def _format_bibtex(paper) -> str:
         lines.append(f'  eprint = {{{paper.arxiv_id}}},')
         lines.append('  archivePrefix = {arXiv},')
     if paper.abstract:
-        lines.append(f'  abstract = {{{paper.abstract[:400]}}},')
+        lines.append(f'  abstract = {{{_bib(paper.abstract[:400])}}},')
     lines.append("}")
     return "\n".join(lines)
 
@@ -2881,6 +2891,7 @@ def export_contradictions(
             "stronger_evidence": r.stronger_evidence,
             "paper_a": claim_paper_title.get(a.id, ""), "claim_a": a.text,
             "paper_b": claim_paper_title.get(b.id, ""), "claim_b": b.text,
+            "your_label": r.user_label, "your_note": r.user_note, "your_feedback": r.user_feedback,
             "created_at": r.created_at,
         })
 
@@ -2900,6 +2911,8 @@ def export_contradictions(
                 f"### {i}. {e['paper_a']} ↔ {e['paper_b']}",
                 f"**Category:** {e['category'] or 'N/A'}",
                 "",
+                *([f"**Your label:** {e['your_label']}", ""] if e["your_label"] else []),
+                *([f"**Your note:** {e['your_note']}", ""] if e["your_note"] else []),
                 f"**Claim A ({e['paper_a']}):** {e['claim_a']}",
                 "",
                 f"**Claim B ({e['paper_b']}):** {e['claim_b']}",
@@ -2965,3 +2978,9 @@ def export_hypotheses(
         content=md, media_type="text/markdown",
         headers={"Content-Disposition": 'attachment; filename="hypotheses.md"'},
     )
+
+
+# ── Reviews, shared reports, library export, account ──────────
+
+app.include_router(library_routes.build(
+    db, limiter, _job_store, _format_bibtex, _format_ris, _invalidate_library_caches))
