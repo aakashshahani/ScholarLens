@@ -22,7 +22,7 @@ import psycopg2.pool
 from psycopg2.extras import RealDictCursor
 
 from config import settings
-from db import job_store
+from db import job_store, library_store
 
 
 def _token_digest(token: str) -> str:
@@ -202,6 +202,8 @@ class StoredRelationship:
     similarity: float | None = None
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     user_feedback: str | None = None  # agree / disagree / flag, set by the owner
+    user_label: str | None = None  # what the owner says the pair is
+    user_note: str | None = None
 
     @staticmethod
     def new_id() -> str:
@@ -561,6 +563,8 @@ class Database:
                 "ALTER TABLE relationships ADD COLUMN IF NOT EXISTS user_feedback TEXT"
             )
             cur.execute("ALTER TABLE claims ADD COLUMN IF NOT EXISTS quote_verified BOOLEAN")
+            for statement in library_store.SCHEMA:
+                cur.execute(statement)
             # Per-topic scan cadence (daily / weekly / paused), honored by the worker.
             cur.execute(
                 "ALTER TABLE monitor_topics ADD COLUMN IF NOT EXISTS cadence TEXT NOT NULL DEFAULT 'daily'"
@@ -1085,6 +1089,7 @@ class Database:
             stronger_evidence=r["stronger_evidence"], resolution=r["resolution"],
             similarity=r["similarity"], created_at=r["created_at"],
             user_feedback=r.get("user_feedback"),
+            user_label=r.get("user_label"), user_note=r.get("user_note"),
         )
 
     # ── Hypothesis cache ──────────────────────────────────────────────────────
@@ -1665,11 +1670,12 @@ class Database:
         Returns False if the relationship doesn't exist or isn't owned."""
         with self._cursor() as cur:
             cur.execute(
-                """UPDATE relationships SET user_feedback = %s
-                   WHERE id = %s AND (paper_a = ANY(
-                       SELECT id FROM papers WHERE user_id = %s
+                """UPDATE relationships SET user_feedback = %(verdict)s,
+                       user_label = CASE WHEN %(verdict)s = 'agree' THEN relationship END
+                   WHERE id = %(id)s AND (paper_a = ANY(
+                       SELECT id FROM papers WHERE user_id = %(user)s
                    ))""",
-                (verdict, rel_id, user_id),
+                {"verdict": verdict, "id": rel_id, "user": user_id},
             )
             updated = cur.rowcount > 0
             return updated

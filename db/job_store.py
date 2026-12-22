@@ -115,6 +115,12 @@ class JobStore:
             return None
         return {**row, "result": json.loads(row["result"]) if row["result"] else None}
 
+    def any_running(self, user_id: str) -> bool:
+        with self._cursor() as cur:
+            cur.execute("SELECT 1 FROM background_jobs WHERE user_id = %s AND status = 'running' "
+                        f"AND NOT ({_STALE}) LIMIT 1", (user_id,))
+            return cur.fetchone() is not None
+
     def purge(self) -> int:
         """Delete jobs nobody can still be waiting for."""
         with self._cursor() as cur:
