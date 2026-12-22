@@ -22,10 +22,10 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | **How well** | The contradiction judge has no held-out score yet. On the 30 hand-labelled pairs its prompt was tuned on, it reaches macro-F1 0.788 (kappa 0.683). Search reaches nDCG@5 0.98 with a reranker, on a small test of 25 queries with 5 to 7 passages each |
 | **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it). Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 253 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 259 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
-<p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
+<p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, contradictions, hypotheses, search, monitor" width="780"></p>
 
 ---
 
@@ -58,7 +58,7 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 - **Quotes checked by code**: claim extraction must return a passage copied from the paper, and code (not the model) checks it is really there, forgiving only what PDF extraction does to text (line breaks, hyphenation, curly quotes). A claim whose quote is not found is kept and shown but never compared, so a contradiction can't rest on text the paper doesn't contain (`utils/quote_check.py`)
 - **Test the judge**: label a pair of claims before seeing the model's label, then see both. The page shows how often the judge agrees with you, with a 95% range (Wilson) and Cohen's kappa. Verdicts given with the model's label in view are counted apart, because seeing an answer first pulls people towards it
 - **Correct a verdict**: give any pair your own label and a note. Exports and shared reports use your label, and drop the model's reasoning where you overruled it
-- **Share a report**: a read-only copy of the conflict map behind an unguessable link, open without an account until its owner deletes it. It carries no name or email, and "checked" marks only what the owner reviewed
+- **Share a report**: a read-only copy of the contradictions page behind an unguessable link, open without an account until its owner deletes it. It carries no name or email, and "checked" marks only what the owner reviewed
 - **Your data**: every citation as BibTeX or RIS, every claim with its quote as a CSV, everything as one JSON file, and account deletion that removes it all in one transaction
 - **Paid calls are off unless switched on**: without `SERVER_PAID_APIS=on`, nothing is bought with the server's Claude or Voyage key. Uploads, scans, answers and search say they are paused; saved results stay readable
 - **Every model call metered**: one module (`utils/llm.py`) makes every Claude call, prices it from the response's token counts, and logs purpose, model, key and dollars to an `llm_usage` table. Calls on the shared server key stop at `SERVER_DAILY_BUDGET_USD` (default $0.50) with a clear 503, counting calls still in flight, and stop if the ledger can't be read ([ADR 2](docs/adr/0002-budget-fails-closed.md)); a user's own key is logged but never capped. `GET /api/admin/llm-usage` reports cost per feature
@@ -68,9 +68,11 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 
 ## Screenshots
 
-**Conflict map**: every place your papers disagree, claim against claim, with the LLM verdict and a computed evidence-strength second opinion.
+The pictures below are from July 2026, before the December redesign: the features are the same, the layout and page names have changed.
 
-<img src="frontend/public/screenshots/conflict-map.png" alt="Conflict map" width="720">
+**Contradictions**: every place your papers disagree, claim against claim, with the LLM verdict and a computed evidence-strength second opinion.
+
+<img src="frontend/public/screenshots/conflict-map.png" alt="Contradictions, then called the conflict map" width="720">
 
 **Dashboard**: the situation room: library state and where the tension is, at a glance.
 
@@ -103,7 +105,7 @@ Two subsystems, two independent gold sets, so a metric never borrows credibility
 ```mermaid
 flowchart TB
     subgraph fe["Next.js 16 frontend, App Router, TypeScript"]
-        UI["Dashboard, Library, Knowledge graph<br/>Conflict map, Hypotheses, Search, Monitor<br/>command palette + localStorage cache (stale-while-revalidate)"]
+        UI["Dashboard, Library, Knowledge graph<br/>Contradictions, Hypotheses, Search, Monitor<br/>command palette + localStorage cache (stale-while-revalidate)"]
     end
     UI -->|REST / JSON| API
     subgraph be["FastAPI backend, auth-gated and per-user scoped"]
@@ -335,7 +337,7 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 253 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 259 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private (and kept in Postgres, so a finished result survives a restart), and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
@@ -473,7 +475,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    253 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    259 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -571,7 +573,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 253 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 259 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
