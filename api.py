@@ -60,7 +60,7 @@ from db import Database, Paper
 from db.database import User
 from db.job_store import DifferentRequestRunning, JobStore
 from utils.evidence_strength import evidence_gap, score_claim
-from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable
+from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, require_paid_apis
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
 from utils.pdf_parser import PDFRejected, check_pdf_bytes
 
@@ -215,6 +215,10 @@ async def _security_headers(request: Request, call_next):
 # have their own more-specific handlers and are unaffected.
 @app.exception_handler(LLMBudgetExceeded)
 async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
+    if isinstance(exc, PaidApisPaused):
+        return JSONResponse(status_code=503, content={
+            "detail": "New AI analysis is paused on this site for now. Everything already in your "
+                      "library can still be read."})
     if isinstance(exc, LLMBudgetUnavailable):
         return JSONResponse(status_code=503, content={
             "detail": "The shared AI key is paused because today's budget can't be checked. "
@@ -584,6 +588,9 @@ def _resolve_model_and_meter(user: User) -> str:
         available until the total is reached)
     The 402 is raised BEFORE any LLM call, so hitting a limit costs no tokens.
     Opus on the server key was already floored to Haiku by resolve_user_model."""
+    # Checked for users with their own Claude key too: these actions also embed text with
+    # the server's Voyage key, and would fail halfway after spending the user's money.
+    require_paid_apis()
     model = authlib.resolve_user_model(user)
     if authlib.user_has_own_key(user):
         return model
@@ -1161,6 +1168,8 @@ def search_papers(request: Request, req: SearchRequest,
 
     if not settings.voyage_api_key:
         raise HTTPException(status_code=503, detail="Search is not configured on this server (missing VOYAGE_API_KEY).")
+
+    require_paid_apis()  # the query itself has to be embedded
 
     indexed = agent.vector_store.count_for_papers(owned_ids)
     if indexed == 0:

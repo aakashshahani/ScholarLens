@@ -196,3 +196,56 @@ def test_only_the_metered_module_calls_the_model():
     ]
     offenders += [f for f in ("api.py", "auth.py") if "messages.create(" in (root / f).read_text(encoding="utf-8")]
     assert offenders == []
+
+
+# ── The switch for everything the server's keys pay for ──────
+
+def test_nothing_is_bought_unless_paid_apis_are_switched_on(alice, monkeypatch, llm):
+    from conftest import VOYAGE
+    from fakes import make_pdf
+    pdf = make_pdf(None, "Pause test", "Body.")
+    other = make_pdf(None, "Another", "Text.")
+    paper = alice.post("/api/papers/upload", files={"file": ("x.pdf", pdf, "application/pdf")}).json()
+    _wait_analyzed(alice, paper["id"])
+    claims_before = scalar("SELECT COUNT(*) FROM claims")
+    used_before = scalar("SELECT free_actions_used FROM users")
+
+    def bought(*_a, **_k):
+        raise AssertionError("a paid API was called while paused")
+    monkeypatch.setattr(VOYAGE, "embed", bought)
+    monkeypatch.setattr(VOYAGE, "rerank", bought)
+    llm.calls.clear()
+
+    for value in (None, "", "off", "true"):  # only "on" is on
+        if value is None:
+            monkeypatch.delenv("SERVER_PAID_APIS")
+        else:
+            monkeypatch.setenv("SERVER_PAID_APIS", value)
+        for r in (
+            alice.post("/api/papers/upload", files={"file": ("y.pdf", other, "application/pdf")}),
+            alice.post(f"/api/papers/{paper['id']}/reanalyze"),
+            alice.post("/api/search", json={"query": "anything"}),
+            alice.post("/api/ask", json={"question": "anything at all?"}),
+        ):
+            assert r.status_code == 503, r.text
+            assert "paused" in r.json()["detail"]
+
+    assert not llm.calls
+    assert scalar("SELECT COUNT(*) FROM claims") == claims_before   # re-analyse wiped nothing
+    assert scalar("SELECT free_actions_used FROM users") == used_before
+    assert alice.get(f"/api/papers/{paper['id']}").status_code == 200
+    assert alice.post("/api/graph", json={}).status_code == 200
+
+
+def test_the_pause_holds_below_the_api_too(monkeypatch, llm):
+    """The scheduled monitor and the scripts don't go through the API's own check."""
+    from utils.vector_store import VectorStore
+    monkeypatch.delenv("SERVER_PAID_APIS")
+    llm.calls.clear()
+    kwargs = {"model": "claude-haiku-4-5", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]}
+    with pytest.raises(metered.PaidApisPaused):
+        metered.create(llm, purpose="t", **kwargs)
+    with pytest.raises(metered.PaidApisPaused):
+        VectorStore().embed_query("hi")
+    assert not llm.calls
+    metered.create(llm, purpose="t", api_key="sk-ant-users-own-key", **kwargs)  # not the server's money

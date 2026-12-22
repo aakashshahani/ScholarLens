@@ -4,6 +4,9 @@ Each agent used to call `client.messages.create` itself, so nothing knew what
 a scan or an upload actually cost. Now every call goes through `create()`,
 which:
 
+  * refuses every call on the SERVER key unless SERVER_PAID_APIS=on. It is off
+    unless switched on, so a missing setting can't spend money. The same switch
+    stops Voyage calls (utils/vector_store.py);
   * refuses a call on the SERVER key once today's server spend, plus the most
     that calls already in flight could cost, reaches SERVER_DAILY_BUDGET_USD
     (BYOK calls are the user's own money: logged, never capped);
@@ -52,6 +55,19 @@ class LLMBudgetExceeded(RuntimeError):
 
 class LLMBudgetUnavailable(LLMBudgetExceeded):
     """Today's spend can't be read, so the server key is not used."""
+
+
+class PaidApisPaused(LLMBudgetExceeded):
+    """SERVER_PAID_APIS is not "on", so nothing may be bought with the server's keys."""
+
+
+def paid_apis_on() -> bool:
+    return os.getenv("SERVER_PAID_APIS", "").strip().lower() == "on"
+
+
+def require_paid_apis() -> None:
+    if not paid_apis_on():
+        raise PaidApisPaused("SERVER_PAID_APIS is not on")
 
 
 @dataclass
@@ -160,6 +176,7 @@ def _reserve(model: str, kwargs: dict) -> float:
     """Hold budget for a server-key call, or raise. Reading the spend and
     reserving are one step, so parallel calls can't all see the same room."""
     global _reserved_usd
+    require_paid_apis()
     with _budget_lock:
         try:
             spent = _ledger().llm_spend_today(key_source="server") + _unlogged_today()

@@ -29,6 +29,7 @@ os.environ.update({
     "ENV": "development",
     "ANTHROPIC_API_KEY": "sk-ant-test",
     "VOYAGE_API_KEY": "pa-test",
+    "SERVER_PAID_APIS": "on",  # both APIs are fakes here
     "FERNET_KEY": "Rk9yVGVzdHNPbmx5Tm90QVJlYWxLZXlfXzEyMzQ1Njc=",
     "COOKIE_SECURE": "false",
     "ENABLE_INPROCESS_MONITOR": "false",

@@ -17,6 +17,7 @@ import psycopg2.extras
 
 from config import settings
 from db.database import pooled_connection
+from utils.llm import require_paid_apis
 
 
 @dataclass
@@ -69,7 +70,9 @@ class VectorStore:
 
     @property
     def client(self):
-        """Lazy-load the Voyage AI client."""
+        """The Voyage AI client, loaded when first needed. Every Voyage call goes through
+        here and is paid with the server's key, so the pause is checked each time."""
+        require_paid_apis()
         if self._client is None:
             import voyageai
             self._client = voyageai.Client(api_key=settings.voyage_api_key)
