@@ -22,7 +22,7 @@ ScholarLens does that reading for you. Give it a set of papers and it pulls out 
 | **How well** | The contradiction judge has no held-out score yet. On the 30 hand-labelled pairs its prompt was tuned on, it reaches macro-F1 0.788 (kappa 0.683). Search reaches nDCG@5 0.98 with a reranker, on a small test of 25 queries with 5 to 7 passages each |
 | **What it costs to run** | A rescan judges no pair twice, reading any result is a database read, and a similarity pre-filter plus a 50-pair cap per scan means only a small share of the possible claim pairs ever reach the LLM (my estimate from the arithmetic is over 90% avoided for 10 papers of 10 claims each; I haven't measured it). Every Claude call is now priced and logged per feature, and the shared server key stops at a daily dollar cap |
 | **How it's built** | FastAPI + Postgres/pgvector (Supabase), Next.js 16, Claude for judgement, Voyage for embeddings and reranking |
-| **How it's checked** | 210 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
+| **How it's checked** | 253 tests against a real pgvector database with the paid APIs faked, ruff, a dependency audit and a frontend build on every push |
 | **Security** | Per-user isolation tested route by route, bcrypt passwords, session tokens stored only as hashes, encrypted bring-your-own keys, SSRF and upload hardening |
 
 <p align="center"><img src="frontend/public/screenshots/demo.gif" alt="ScholarLens demo, dashboard, knowledge graph, conflict map, hypotheses, search, monitor" width="780"></p>
@@ -335,11 +335,11 @@ ScholarLens is multi-user: every account has its own private library, and the ba
 
 ## Testing
 
-`tests/` has 210 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
+`tests/` has 253 tests that run the real FastAPI app against a real Postgres with pgvector, because ownership checks, the relationship upsert and vector search are all SQL. Only the paid APIs are replaced: a fake Anthropic client answers each agent's prompt in the shape that agent parses and counts its calls, and a fake Voyage client produces deterministic bag-of-words embeddings. Counting calls is what lets the tests check the cost promises above directly.
 
 - **Isolation:** another user's paper is a 404 on every route, aggregates (search, conflicts, graph) come back empty, jobs are private (and kept in Postgres, so a finished result survives a restart), and `/api/health` leaks nothing about other libraries.
 - **Accounts:** cookie flags, rotation on login, bearer fallback, logout and expiry, sessions not stored in plaintext, BYOK keys encrypted and never returned, Opus never run on the server key.
-- **Hostile input:** renamed non-PDFs, wrong extensions, oversized uploads, traversal filenames, and PDF links that resolve to private, loopback, link-local or IPv6 loopback addresses.
+- **Hostile input:** PDFs built to use up memory or time, odd characters and malformed AI answers, renamed non-PDFs, wrong extensions, oversized uploads, traversal filenames, and PDF links that resolve to private, loopback, link-local or IPv6 loopback addresses.
 - **Pipeline:** a real PDF (generated with PyMuPDF) goes through upload, analysis, claim extraction and a contradiction scan; a rescan makes no new judge or extraction calls; reading every results page makes no LLM call at all; deleting a paper removes its claims, relationships and vectors.
 - **Demo:** visitors can read and search but get a 403 for every write or paid action.
 
@@ -420,7 +420,7 @@ uvicorn api:app --reload --port 8000
 
 Deploying, backups, rollback and troubleshooting are in [OPERATIONS.md](OPERATIONS.md).
 
-Behind a reverse proxy (Render, Fly, nginx), start uvicorn with `--proxy-headers --forwarded-allow-ips="*"` so rate limits on unauthenticated routes (login, register) see the real client IP rather than the proxy's. Signed-in requests are limited per account.
+Behind a reverse proxy, the limits on login and register need the visitor's real address. Set `CLIENT_IP_HEADER` to a header your proxy always overwrites. On Render it is `CF-Connecting-IP`, and the app picks it by itself. Don't rely on `X-Forwarded-For` unless your proxy replaces what the visitor sent: if it only adds to it, a made-up address gets past the limit. Signed-in requests are limited per account.
 
 API docs at `http://localhost:8000/api/docs`.
 
@@ -473,7 +473,7 @@ scholarlens/
     stage1_separation.py    Stage 1 retrieval-separation harness
     gold_search.json        25-query graded set with hard negatives (search reranker)
     rerank_eval.py          Search reranking eval (nDCG / MRR), standalone (no DB)
-  tests/                    210 tests: real pgvector, fake Anthropic/Voyage that count their calls
+  tests/                    253 tests: real pgvector, fake Anthropic/Voyage that count their calls
   .github/workflows/ci.yml  ruff, pytest, pip-audit, eslint, tsc, next build, npm audit
   frontend/
     src/
@@ -571,7 +571,7 @@ Security and multi-user: pluggable auth, email + password (bcrypt, httpOnly sess
 
 Frontend: dashboard with parallel API loading, login/register gate, settings panel (BYOK key management, model picker), per-user localStorage cache namespacing, stale-while-revalidate across all tabs.
 
-Quality: 210 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
+Quality: 253 tests against a real pgvector database with the paid APIs faked, ruff, and CI that also audits every pinned dependency and builds the frontend; a read-only demo library.
 
 Infrastructure: migrated from SQLite + ChromaDB to Supabase Postgres + pgvector (HNSW index, self-healing connection pool). Deployed on Render (backend) + Vercel (frontend). Daily monitor as a standalone, memory-bounded cron worker (9am UTC, per-user topics, Gmail digest), with an in-process APScheduler fallback.
 
