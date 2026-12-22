@@ -15,7 +15,6 @@ A researcher configures their topics once, and ScholarLens watches the field for
 import html as _html
 import logging
 import os
-import re
 import smtplib
 import socket
 import ssl
@@ -28,6 +27,7 @@ from email.mime.text import MIMEText
 from anthropic import Anthropic
 
 from agents.paper_import import ImportResult, PaperImporter
+from agents.pdf_analyst import _sanitize_for_xml
 from config import settings
 from db import Database
 from utils import VectorStore, llm
@@ -357,7 +357,7 @@ class MonitoringAgent:
                         "it matters and how it connects to the researcher's existing work. "
                         "Be concise and specific. No greetings or sign-offs.\n\n"
                         "<papers>\n"
-                        + re.sub(r"</?(papers)\s*/?>", "", papers_text, flags=re.IGNORECASE)
+                        + _sanitize_for_xml(papers_text)
                         + "\n</papers>"
                     ),
                 }],

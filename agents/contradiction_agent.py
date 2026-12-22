@@ -43,6 +43,7 @@ from anthropic import Anthropic, APIError
 from agents.pdf_analyst import _sanitize_for_xml
 from config import settings
 from db import Database, StoredClaim, StoredRelationship
+from db.clean_text import text_or
 from db.database import flip_side
 from utils import VectorStore, llm
 from utils.bm25_index import BM25Index
@@ -584,10 +585,10 @@ class ContradictionAgent:
                 claim_a=pair.claim_a,
                 claim_b=pair.claim_b,
                 relationship=relationship,
-                category=parsed.get("category", "findings"),
-                explanation=parsed.get("explanation", ""),
-                stronger_evidence=parsed.get("stronger_evidence", "neither"),
-                resolution=parsed.get("resolution", ""),
+                category=text_or(parsed.get("category"), "findings"),
+                explanation=text_or(parsed.get("explanation")),
+                stronger_evidence=side if (side := parsed.get("stronger_evidence")) in ("paper_a", "paper_b") else "neither",
+                resolution=text_or(parsed.get("resolution")),
                 similarity=pair.similarity,
                 retrieval_source=pair.retrieval_source,
             )
@@ -873,12 +874,14 @@ class ContradictionAgent:
             )
             parsed = parse_llm_json(response.content[0].text)
             return (
-                parsed.get("name", "Research Cluster"),
-                parsed.get("research_question"),
-                parsed.get("description"),
+                text_or(parsed.get("name"), "Research Cluster"),
+                text_or(parsed.get("research_question"), None),
+                text_or(parsed.get("description"), None),
             )
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
+        except APIError:
+            raise  # the stand-in name below would be stored, and kept by later scans
         except Exception as e:
             log.warning(f"Cluster naming failed: {e}")
             first = claim_texts[0][:50] if claim_texts else "Research"

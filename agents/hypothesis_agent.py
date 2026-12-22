@@ -36,7 +36,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 
 from config import settings
 from db import Database, HypothesisRun, StoredClaim, StoredRelationship
@@ -400,6 +400,8 @@ class HypothesisAgent:
 
         except llm.LLMBudgetExceeded:
             raise  # surfaced to the API as a 503, never read as "no result"
+        except APIError:
+            raise  # an outage, not a library without ideas
         except Exception as e:
             log.warning(f"Hypothesis generation failed: {e}")
             return []
