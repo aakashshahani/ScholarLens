@@ -60,7 +60,7 @@ from db import Database, Paper
 from db.database import User
 from db.job_store import DifferentRequestRunning, JobStore
 from utils.evidence_strength import evidence_gap, score_claim
-from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, require_paid_apis
+from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, paid_apis_on, require_paid_apis
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
 from utils.pdf_parser import PDFRejected, check_pdf_bytes
 
@@ -820,7 +820,7 @@ def health(request: Request):
         user = authlib.get_current_user(request)
     except HTTPException:
         return {"status": status, "errors": [], "papers": 0, "embeddings": 0,
-                "library_fingerprint": ""}
+                "library_fingerprint": "", "ai_paused": not paid_apis_on()}
     paper_count, latest_paper = db.paper_stats(user.id)
     owned = db.list_paper_ids_for_user(user.id) if paper_count else []
     return {
@@ -829,6 +829,7 @@ def health(request: Request):
         "papers": paper_count,
         "embeddings": agent.vector_store.count_for_papers(owned),
         "library_fingerprint": f"{paper_count}:{latest_paper}",
+        "ai_paused": not paid_apis_on(),
     }
 
 

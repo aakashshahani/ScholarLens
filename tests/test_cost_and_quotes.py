@@ -231,6 +231,7 @@ def test_nothing_is_bought_unless_paid_apis_are_switched_on(alice, monkeypatch, 
             assert "paused" in r.json()["detail"]
 
     assert not llm.calls
+    assert alice.get("/api/health").json()["ai_paused"] is True
     assert scalar("SELECT COUNT(*) FROM claims") == claims_before   # re-analyse wiped nothing
     assert scalar("SELECT free_actions_used FROM users") == used_before
     assert alice.get(f"/api/papers/{paper['id']}").status_code == 200
