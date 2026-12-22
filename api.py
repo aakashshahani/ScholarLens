@@ -8,6 +8,7 @@ This is just a thin API layer on top.
 Run: uvicorn api:app --reload --port 8000
 """
 
+import logging
 import sys
 from pathlib import Path
 
@@ -19,11 +20,13 @@ import os
 import re
 import secrets
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from typing import Annotated, NamedTuple
 
 import psycopg2.errors
+from anthropic import APIError
 from fastapi import (
     BackgroundTasks,
     Depends,
@@ -54,6 +57,7 @@ from agents import (
     PaperImporter,
     PDFAnalysisAgent,
 )
+from agents.monitoring_agent import email_problem
 from agents.paper_import import ImportResult
 from config import UPLOAD_DIR, settings
 from db import Database, Paper
@@ -63,7 +67,12 @@ from routes import library as library_routes
 from utils.evidence_strength import evidence_gap, score_claim
 from utils.llm import LLMBudgetExceeded, LLMBudgetUnavailable, PaidApisPaused, paid_apis_on, require_paid_apis
 from utils.llm import daily_budget_usd as llm_daily_budget_usd
+from utils.log import configure as configure_logging
+from utils.log import request_id
 from utils.pdf_parser import PDFRejected, check_pdf_bytes
+
+configure_logging()
+log = logging.getLogger(__name__)
 
 # ── App Setup ────────────────────────────────────────────────
 
@@ -107,6 +116,48 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # preflight OPTIONS requests get CORS headers without being rate-limited.
 app.add_middleware(SlowAPIMiddleware)
 
+
+class _BodyTooLarge(Exception):
+    """Raised into the app when a body passes the cap, to stop it reading."""
+
+
+class _ServerErrors:
+    """A crash answers 500 with a clean message and the request's id, and logs the traceback.
+
+    Innermost on purpose. An `exception_handler(Exception)` runs outside CORS, so the browser
+    hides its answer and the person sees "failed to fetch" instead of the message."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        started = False
+
+        async def watched_send(message):
+            nonlocal started
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watched_send)
+        except _BodyTooLarge:
+            raise
+        except Exception:
+            if scope["type"] != "http" or started:
+                raise
+            log.exception("unhandled error in %s %s", scope["method"], _route_of(scope))
+            await JSONResponse(status_code=500, content={
+                "detail": "Something went wrong on the server. If it keeps happening, report it "
+                          f"with this code: {request_id.get()}"})(scope, receive, send)
+
+
+def _route_of(scope) -> str:
+    """The route's pattern, not the address: an address can hold a shared report's secret."""
+    return getattr(scope.get("route"), "path", None) or "(no such route)"
+
+
+app.add_middleware(_ServerErrors)
+
 # Request body caps, checked on Content-Length before Starlette spools a
 # multipart body to disk, and counted as the bytes arrive (a chunked request
 # declares no length). Uploads get their file cap (25 MB by default, 20 of
@@ -123,10 +174,6 @@ def _body_limit(path: str) -> int:
     if path == "/api/papers/upload-batch":
         return MAX_BATCH_FILES * settings.max_upload_bytes + _MULTIPART_OVERHEAD
     return _MAX_JSON_BODY
-
-
-class _BodyTooLarge(Exception):
-    """Raised into the app when a body passes the cap, to stop it reading."""
 
 
 class _BodySizeLimit:
@@ -200,8 +247,16 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def _security_headers(request: Request, call_next):
+async def _log_and_security_headers(request: Request, call_next):
+    request_id.set(uuid.uuid4().hex[:12])
+    started = time.perf_counter()
     response = await call_next(request)
+    route = _route_of(request.scope)
+    # Probes arrive every few seconds; a healthy one isn't news.
+    if response.status_code >= 400 or route not in ("/health", "/api/ready"):
+        log.log(logging.WARNING if response.status_code >= 500 else logging.INFO, "%s %s %d %.0fms",
+                request.method, route, response.status_code, (time.perf_counter() - started) * 1000)
+    response.headers["X-Request-ID"] = request_id.get()
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -211,9 +266,7 @@ async def _security_headers(request: Request, call_next):
 
 
 # ── Generic error handler ────────────────────────────────────
-# Unhandled exceptions return a clean message instead of leaking internals
-# (stack traces, file paths) to the client. HTTPException and RateLimitExceeded
-# have their own more-specific handlers and are unaffected.
+# Anything not handled here ends in _ServerErrors above.
 @app.exception_handler(LLMBudgetExceeded)
 async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
     if isinstance(exc, PaidApisPaused):
@@ -229,12 +282,6 @@ async def _llm_budget_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=503, content={
         "detail": "The shared AI budget for today is used up. Add your own Anthropic key "
                   "in Settings to keep going, or try again tomorrow."})
-
-
-@app.exception_handler(Exception)
-async def _unhandled_exception_handler(request: Request, exc: Exception):
-    print(f"[unhandled] {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 # ── Admin gate ───────────────────────────────────────────────
@@ -260,6 +307,9 @@ def _safe_display_name(name: str | None) -> str:
 
 # ── Services (initialized once at startup) ───────────────────
 
+if settings.local_run_on_remote_database:
+    log.warning("This looks like a local run (COOKIE_SECURE=false), but DATABASE_URL is a remote "
+                "database. Every change made here is made there. See docker-compose.dev.yml.")
 db = Database()
 agent = PDFAnalysisAgent()
 contradiction_agent = ContradictionAgent()
@@ -276,12 +326,12 @@ monitor = MonitoringAgent()
 
 def _run_scheduled_monitor():
     """Background job: scan due topics for every user with active topics."""
-    print("[scheduler] Starting daily monitor scan...")
+    log.info("[scheduler] Starting daily monitor scan...")
     try:
         from jobs.run_monitor import run as run_monitor_worker
         run_monitor_worker(db=db, monitor=monitor)
     except Exception as e:
-        print(f"[scheduler] Job failed: {e}")
+        log.warning(f"[scheduler] Job failed: {e}")
 
 
 # The in-process scheduler runs the scan inside the web dyno. On the free tier
@@ -308,23 +358,23 @@ try:
         try:
             purged = _job_store.purge()
             if purged:
-                print(f"[scheduler] Purged {purged} old jobs")
+                log.info(f"[scheduler] Purged {purged} old jobs")
             deleted = db.delete_expired_sessions()
             if deleted:
-                print(f"[scheduler] Cleaned up {deleted} expired sessions")
+                log.info(f"[scheduler] Cleaned up {deleted} expired sessions")
         except Exception as e:
-            print(f"[scheduler] Session cleanup failed: {e}")
+            log.warning(f"[scheduler] Session cleanup failed: {e}")
 
     _scheduler.add_job(_cleanup_sessions, "cron", hour=3, minute=0,
                        id="session_cleanup", replace_existing=True)
     _scheduler.start()
     if _inprocess_monitor:
-        print(f"[scheduler] In-process daily monitor scheduled ({_monitor_hour:02d}:{_monitor_minute:02d} UTC)")
+        log.info(f"[scheduler] In-process daily monitor scheduled ({_monitor_hour:02d}:{_monitor_minute:02d} UTC)")
     else:
-        print("[scheduler] In-process monitor disabled — expecting `jobs.run_monitor` cron worker")
-    print("[scheduler] Nightly session cleanup scheduled (03:00 UTC)")
+        log.info("[scheduler] In-process monitor disabled — expecting `jobs.run_monitor` cron worker")
+    log.info("[scheduler] Nightly session cleanup scheduled (03:00 UTC)")
 except ImportError:
-    print("[scheduler] apscheduler not installed — scheduled monitoring disabled")
+    log.info("[scheduler] apscheduler not installed — scheduled monitoring disabled")
     _scheduler = None
 
 
@@ -493,7 +543,7 @@ def _analyze_paper_bg(paper_id: str, api_key: str | None = None, model: str | No
             _record_analysis_failure(paper_id, f"{len(errors)} of {len(results)} analyses failed. "
                                                "Try Re-analyze.")
     except Exception as e:
-        print(f"Background analysis failed for {paper_id}: {e}")
+        log.warning(f"Background analysis failed for {paper_id}: {e}")
         _record_analysis_failure(paper_id, "Analysis failed. Try Re-analyze.")
     finally:
         # New analyses (or none) change what the insight feed and Ask see.
@@ -790,7 +840,7 @@ def test_api_key(request: Request, req: TestKeyRequest, user: User = Depends(aut
         key = authlib.decrypt_api_key(user.api_key_encrypted)
     try:
         from anthropic import Anthropic
-        Anthropic(api_key=key).models.list(limit=1)
+        Anthropic(api_key=key, timeout=15).models.list(limit=1)
         return {"valid": True}
     except Exception:
         # Don't leak the upstream error verbatim.
@@ -802,8 +852,24 @@ def test_api_key(request: Request, req: TestKeyRequest, user: User = Depends(aut
 @app.api_route("/health", methods=["GET", "HEAD"])
 @limiter.exempt
 def health_root():
-    """Bare /health for Render + UptimeRobot health check probes."""
+    """Is the process up? For Render's probe, which restarts the service when this fails, so it
+    leaves the database out: a restart can't fix that. /api/ready checks it."""
     return {"status": "ok"}
+
+
+@app.api_route("/api/ready", methods=["GET", "HEAD"])
+@limiter.limit("60/minute", key_func=get_remote_address)
+def ready(request: Request):
+    """Can the app do its job? For uptime checks: 503 when the database doesn't answer. Also
+    says which commit is running, so a deploy can be confirmed."""
+    version = os.getenv("RENDER_GIT_COMMIT", "")[:7] or "local"
+    try:
+        with db._cursor() as cur:
+            cur.execute("SELECT 1")
+    except Exception as e:
+        log.error("not ready: the database did not answer (%s)", type(e).__name__)
+        return JSONResponse(status_code=503, content={"status": "unavailable", "database": False, "version": version})
+    return {"status": "ready", "database": True, "ai_paused": not paid_apis_on(), "version": version}
 
 
 @app.get("/api/health")
@@ -871,9 +937,9 @@ def fix_abstracts():
             if result and result.abstract and len(result.abstract) > len(p.abstract or ""):
                 db.update_paper_abstract(p.id, _normalize_abstract(result.abstract))
                 updated += 1
-                print(f"Fixed abstract for: {p.title[:60]}")
+                log.info(f"Fixed abstract for: {p.title[:60]}")
         except Exception as e:
-            print(f"Failed to fix abstract for {p.title[:40]}: {e}")
+            log.warning(f"Failed to fix abstract for {p.title[:40]}: {e}")
     return {"updated": updated, "checked": sum(1 for p in papers if p.source == "arxiv")}
 
 
@@ -1189,7 +1255,7 @@ def search_papers(request: Request, req: SearchRequest,
             paper_ids=owned_ids,
         )
     except Exception as exc:
-        print(f"[search] {exc}")
+        log.warning(f"[search] {exc}")
         raise HTTPException(status_code=503, detail="Search temporarily unavailable.") from exc
 
     paper_title_map = db.get_paper_titles(list({r.paper_id for r in results}))
@@ -1265,9 +1331,11 @@ def _fail_job_from(job_id: str, exc: Exception):
     """Fail a background job with a message that is safe to show the user."""
     message = str(exc)
     if message not in _PUBLIC_JOB_ERRORS:
-        print(f"[job {job_id}] {type(exc).__name__}: {exc}")
+        log.warning(f"[job {job_id}] {type(exc).__name__}: {exc}")
         if type(exc).__name__ in _KEY_ERRORS:
             message = "The model provider rejected the API key. Check it in Settings."
+        elif isinstance(exc, APIError):
+            message = "The AI provider didn't answer. Finished work is saved, so trying again continues from there."
         else:
             message = "Something went wrong while running this. Please try again."
     _fail_job(job_id, message)
@@ -1498,7 +1566,7 @@ def _contradiction_bg(job_id: str, scope: list[str], similarity_threshold: float
                     model=model,
                 )
             except Exception as _ce:
-                print(f"[cluster detection] {_ce}")
+                log.warning(f"[cluster detection] {_ce}")
         _finish_job(job_id, [
             {
                 "id": r.id,
@@ -2098,8 +2166,14 @@ def test_digest(request: Request, user: User = Depends(authlib.get_current_user)
             "sources_failed": sources_failed,
         }
     except Exception as e:
-        print(f"[test-digest] {e}")
+        log.warning(f"[test-digest] {e}")
         raise HTTPException(status_code=500, detail="Digest failed. Check server logs.") from e
+
+
+@app.get("/api/monitor/email")
+def monitor_email(user: User = Depends(authlib.get_current_user)):
+    """Whether digests can be sent from here, so the page doesn't promise one that won't come."""
+    return {"problem": email_problem()}
 
 
 # ── Knowledge Graph ──────────────────────────────────────────
@@ -2517,7 +2591,7 @@ def insight_feed(request: Request, req: InsightRequest, user: User = Depends(aut
                         "papers": [ta, tb], "created_at": rel.created_at,
                     })
     except Exception as e:
-        print(f"Insight relationship read skipped: {e}")
+        log.warning(f"Insight relationship read skipped: {e}")
 
     # Gap insights from research_gaps analyses (one batched DB call). These are
     # deliberately NOT deduped against papers already in relationship cards:
@@ -2610,7 +2684,7 @@ async def upload_papers_batch(
             results.append({"filename": name, "status": "error", "message": str(e.detail)})
             continue
         except Exception as e:  # noqa: BLE001 — one bad file mustn't sink the batch
-            print(f"[upload-batch] {name}: {type(e).__name__}: {e}")
+            log.warning(f"[upload-batch] {name}: {type(e).__name__}: {e}")
             results.append({"filename": name, "status": "error",
                             "message": "Could not process this file."})
             continue

@@ -6,6 +6,7 @@ Copy .env.example to .env and fill in your keys.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 # Auto-load .env file if it exists
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -215,6 +216,12 @@ class Settings:
             if origin and origin not in origins:
                 origins.append(origin)
         return origins
+
+    @property
+    def local_run_on_remote_database(self) -> bool:
+        """COOKIE_SECURE is only ever false on http://localhost."""
+        host = urlparse(self.database_url).hostname
+        return not self.cookie_secure and host not in (None, "localhost", "127.0.0.1", "::1", "db")
 
     def validate(self) -> list[str]:
         errors = []
